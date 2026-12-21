@@ -1224,7 +1224,7 @@ export class StoreAppView {
     }
     if (this.is3n) {
       const dl = (state.downloads.items || []).find((d) => d.appid === `store3n:${this.store3nSlug}` && ACTIVE.has(d.status));
-      if (dl) return { label: 'View Download', icon: 'download', withIcon: true, run: () => this.router.open('downloads') };
+      if (dl) return { label: dl.status === 'installing' ? 'Installing…' : 'View Download', icon: 'download', withIcon: true, run: () => this.router.open('downloads') };
       return { label: 'Download on 3N Store', icon: 'store3n', withIcon: true, run: () => startStore3nInstall(it || { appid: this.appid, slug: this.store3nSlug, name: '' }) };
     }
     if (this.isXbox) {
@@ -1525,6 +1525,7 @@ export class StoreAppView {
   show(params = {}, dir) {
     this.active = true;
     if (dir === 'back' && this.appid) {
+      if (this.item) this.renderTop();
       this.focusRow(this.r, null, true);
       const it = this.item;
       if (it) heroBg.set(heroOf(it), { still: true });

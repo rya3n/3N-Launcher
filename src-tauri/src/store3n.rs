@@ -866,9 +866,30 @@ pub async fn link_local(app: &AppHandle, slug: &str, exe_path: &str) -> Result<V
     Ok(game)
 }
 
+fn reuse_preview_hero(preview_dir: &Path, dest_dir: &Path, art_map: &mut serde_json::Map<String, Value>) {
+    let Ok(entries) = std::fs::read_dir(preview_dir) else { return };
+    let Some(src) = entries
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.is_file() && p.file_stem().and_then(|s| s.to_str()) == Some("hero"))
+    else {
+        return;
+    };
+    let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("jpg");
+    for key in ["hero", "banner"] {
+        if art_map.contains_key(key) {
+            continue;
+        }
+        let name = format!("{key}.{ext}");
+        if std::fs::copy(&src, dest_dir.join(&name)).is_ok() {
+            art_map.insert(key.into(), json!(name));
+        }
+    }
+}
+
 async fn register_and_cache_art(
     app: &AppHandle,
-    entry: &CatalogEntry,
+    entry: &'static CatalogEntry,
     exe_path: &Path,
     install_dir: &Path,
 ) -> Result<Value, String> {
@@ -877,7 +898,6 @@ async fn register_and_cache_art(
     let dir_str = install_dir.to_string_lossy().to_string();
     let size_on_disk = std::fs::metadata(exe_path).map(|m| m.len()).unwrap_or(entry.disk_size);
 
-    let resolved_art = resolve_art(app, entry).await;
     let art_dir = library::art_path(app, &id);
     let _ = tokio::fs::create_dir_all(&art_dir).await;
 
@@ -894,57 +914,21 @@ async fn register_and_cache_art(
 
     let mut art_map = serde_json::Map::new();
     for k in ["hero", "logo", "capsule", "banner", "grid", "icon"] {
-        if existing_custom.get(k).and_then(Value::as_bool) == Some(true) {
-            if let Some(v) = existing_art.get(k) {
+        let is_custom = existing_custom.get(k).and_then(Value::as_bool) == Some(true);
+        if let Some(v) = existing_art.get(k) {
+            let exists_on_disk = v
+                .as_str()
+                .map(|f| !f.is_empty() && art_dir.join(f).is_file())
+                .unwrap_or(false);
+            if is_custom || exists_on_disk {
                 art_map.insert(k.into(), v.clone());
             }
         }
     }
 
-    let hero_urls = if !resolved_art.heroes.is_empty() {
-        resolved_art.heroes.clone()
-    } else {
-        vec![entry.fallback_hero.to_string()]
-    };
-    let logo_urls = resolved_art.logos.clone();
-    let capsule_urls = if !resolved_art.capsules.is_empty() {
-        resolved_art.capsules.clone()
-    } else {
-        vec![entry.fallback_hero.to_string()]
-    };
-    let grid_urls = if !resolved_art.grids.is_empty() {
-        resolved_art.grids.clone()
-    } else {
-        vec![entry.fallback_hero.to_string()]
-    };
-    let banner_urls = if !resolved_art.heroes.is_empty() {
-        resolved_art.heroes.clone()
-    } else {
-        vec![entry.fallback_hero.to_string()]
-    };
-
-    let grab = |k: &'static str, urls: Vec<String>, skip: bool| {
-        let dest = art_dir.join(k);
-        async move {
-            if skip || urls.is_empty() {
-                return (k, None);
-            }
-            (k, metadata::download(&urls, &dest).await)
-        }
-    };
-
-    let (r_hero, r_logo, r_cap, r_ban, r_grid) = tokio::join!(
-        grab("hero", hero_urls, art_map.contains_key("hero")),
-        grab("logo", logo_urls, art_map.contains_key("logo")),
-        grab("capsule", capsule_urls, art_map.contains_key("capsule")),
-        grab("banner", banner_urls, art_map.contains_key("banner")),
-        grab("grid", grid_urls, art_map.contains_key("grid")),
-    );
-    for (k, file) in [r_hero, r_logo, r_cap, r_ban, r_grid] {
-        if let Some(f) = file {
-            art_map.insert(k.into(), json!(f));
-        }
-    }
+    // Reuse locally cached preview hero for both hero and banner in <1 ms (zero network wait).
+    let preview_dir = launcher(app).dirs.art.join(preview_art_id(entry.slug));
+    reuse_preview_hero(&preview_dir, &art_dir, &mut art_map);
 
     if !art_map.contains_key("icon") {
         let exe_for_icon = exe_path.to_path_buf();
@@ -1046,7 +1030,153 @@ async fn register_and_cache_art(
     library::bump_version(app);
     let _ = launcher(app).library.lock().unwrap().save();
     library::publish(app, true);
+
+    // Download remaining SteamGridDB artwork in the background without delaying the Play button.
+    let app_bg = app.clone();
+    tauri::async_runtime::spawn(async move {
+        cache_missing_art_bg(app_bg, entry).await;
+    });
+
     Ok(saved_game)
+}
+
+async fn cache_missing_art_bg(app: AppHandle, entry: &'static CatalogEntry) {
+    let id = lib_id(entry.slug);
+    let Some(prev) = library::find(&app, &id) else { return };
+    let art_dir = library::art_path(&app, &id);
+
+    let custom = prev
+        .get("customArt")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let existing_art = prev
+        .get("art")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+
+    let has_slot = |k: &str| {
+        if custom.get(k).and_then(Value::as_bool) == Some(true) {
+            return true;
+        }
+        existing_art
+            .get(k)
+            .and_then(Value::as_str)
+            .map(|f| !f.is_empty() && art_dir.join(f).is_file())
+            .unwrap_or(false)
+    };
+
+    let need_hero = !has_slot("hero");
+    let need_logo = !has_slot("logo");
+    let need_capsule = !has_slot("capsule");
+    let need_banner = !has_slot("banner");
+    let need_grid = !has_slot("grid");
+    if !(need_hero || need_logo || need_capsule || need_banner || need_grid) {
+        return;
+    }
+
+    let resolved_art = resolve_art(&app, entry).await;
+    let _ = tokio::fs::create_dir_all(&art_dir).await;
+
+    let hero_urls = if !resolved_art.heroes.is_empty() {
+        resolved_art.heroes.clone()
+    } else {
+        vec![entry.fallback_hero.to_string()]
+    };
+    let logo_urls = resolved_art.logos.clone();
+    let capsule_urls = if !resolved_art.capsules.is_empty() {
+        resolved_art.capsules.clone()
+    } else {
+        vec![entry.fallback_hero.to_string()]
+    };
+    let grid_urls = if !resolved_art.grids.is_empty() {
+        resolved_art.grids.clone()
+    } else {
+        vec![entry.fallback_hero.to_string()]
+    };
+
+    let grab = |k: &'static str, urls: Vec<String>, needed: bool| {
+        let dest = art_dir.join(k);
+        async move {
+            if !needed || urls.is_empty() {
+                return (k, None);
+            }
+            (k, metadata::download(&urls, &dest).await)
+        }
+    };
+
+    let (r_hero, r_logo, r_cap, r_grid) = tokio::join!(
+        grab("hero", hero_urls.clone(), need_hero),
+        grab("logo", logo_urls, need_logo),
+        grab("capsule", capsule_urls, need_capsule),
+        grab("grid", grid_urls, need_grid),
+    );
+
+    let mut additions = serde_json::Map::new();
+    for (k, file) in [r_hero, r_logo, r_cap, r_grid] {
+        if let Some(f) = file {
+            additions.insert(k.into(), json!(f));
+        }
+    }
+
+    // Copy hero locally to banner to avoid downloading the same image twice.
+    if need_banner {
+        let hero_file = additions
+            .get("hero")
+            .and_then(Value::as_str)
+            .or_else(|| existing_art.get("hero").and_then(Value::as_str))
+            .map(str::to_string);
+        let mut copied = false;
+        if let Some(hf) = hero_file {
+            let src = art_dir.join(&hf);
+            if src.is_file() {
+                let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("jpg");
+                let bname = format!("banner.{ext}");
+                if tokio::fs::copy(&src, art_dir.join(&bname)).await.is_ok() {
+                    additions.insert("banner".into(), json!(bname));
+                    copied = true;
+                }
+            }
+        }
+        if !copied {
+            if let Some(f) = metadata::download(&hero_urls, &art_dir.join("banner")).await {
+                additions.insert("banner".into(), json!(f));
+            }
+        }
+    }
+
+    if additions.is_empty() {
+        return;
+    }
+
+    let updated = {
+        let l = launcher(&app);
+        let mut lib = l.library.lock().unwrap();
+        let Some(games) = lib.data["games"].as_array_mut() else { return };
+        let Some(existing) = games.iter_mut().find(|g| g["id"].as_str() == Some(&id)) else { return };
+        let Some(obj) = existing.as_object_mut() else { return };
+        let custom_now = obj.get("customArt").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut art_now = obj.get("art").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut changed = false;
+        for (k, v) in additions {
+            if custom_now.get(&k).and_then(Value::as_bool) != Some(true) {
+                art_now.insert(k, v);
+                changed = true;
+            }
+        }
+        if changed {
+            obj.insert("art".into(), Value::Object(art_now));
+            obj.insert("artVersion".into(), json!(now_ms()));
+        }
+        changed
+    };
+
+    if updated {
+        library::bump_version(&app);
+        let _ = launcher(&app).library.lock().unwrap().save();
+        library::publish(&app, true);
+    }
 }
 
 #[cfg(test)]
@@ -1208,5 +1338,34 @@ mod tests {
 
         map.insert("donkey-kong-country".into(), make("error", r"D:\3N Games"));
         assert_eq!(retry_base_dir(&map, "donkey-kong-country").unwrap(), r"D:\3N Games");
+    }
+
+    #[test]
+    fn reuse_preview_hero_copies_local_file_for_hero_and_banner_only_when_missing() {
+        let base = std::env::temp_dir().join(format!("3n-store3n-test-{}", now_ms()));
+        let preview = base.join("preview");
+        let dest = base.join("dest");
+        std::fs::create_dir_all(&preview).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(preview.join("hero.jpg"), b"fake-jpeg").unwrap();
+
+        let mut art_map = serde_json::Map::new();
+        reuse_preview_hero(&preview, &dest, &mut art_map);
+        assert_eq!(art_map.get("hero").and_then(Value::as_str), Some("hero.jpg"));
+        assert_eq!(art_map.get("banner").and_then(Value::as_str), Some("banner.jpg"));
+        assert!(dest.join("hero.jpg").is_file());
+        assert!(dest.join("banner.jpg").is_file());
+
+        let mut existing = serde_json::Map::new();
+        existing.insert("hero".into(), json!("custom-hero.png"));
+        let dest2 = base.join("dest2");
+        std::fs::create_dir_all(&dest2).unwrap();
+        reuse_preview_hero(&preview, &dest2, &mut existing);
+        assert_eq!(existing.get("hero").and_then(Value::as_str), Some("custom-hero.png"));
+        assert_eq!(existing.get("banner").and_then(Value::as_str), Some("banner.jpg"));
+        assert!(!dest2.join("hero.jpg").exists());
+        assert!(dest2.join("banner.jpg").is_file());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
