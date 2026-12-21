@@ -111,6 +111,19 @@ fn https_url(s: &str) -> Option<String> {
     }
 }
 
+/// Applies Epic Akamai CDN's hot-cached resize presets (`360×480` tall, `854×480` wide)
+/// so store covers load ~20–50× faster. Never call on transparent PNG logos or full heroes.
+fn resize_epic_img(url: &str, w: u32, h: u32) -> String {
+    if url.is_empty()
+        || url.contains("resize=")
+        || !(url.starts_with("https://cdn1.epicgames.com/") || url.starts_with("https://cdn2.unrealengine.com/"))
+    {
+        return url.to_string();
+    }
+    let sep = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{sep}resize=1&w={w}&h={h}&quality=medium")
+}
+
 fn str_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v[k].as_str().map(str::trim).filter(|s| !s.is_empty())
 }
@@ -214,7 +227,7 @@ fn collect_screenshots(images: &[Value]) -> Vec<Value> {
             }
             let Some(u) = img["url"].as_str().and_then(https_url) else { continue };
             if seen.insert(u.clone()) {
-                out.push(json!({ "thumb": u, "full": u }));
+                out.push(json!({ "thumb": resize_epic_img(&u, 854, 480), "full": u }));
             }
             if out.len() >= 12 {
                 return out;
@@ -287,9 +300,11 @@ fn parse_offer(offer: &Value, locale: &str, force_coming_soon: bool, allow_other
     let hero = find_key_image(imgs, &["DieselStoreFrontWide", "OfferImageWide", "featuredMedia", "DieselGameBoxWide", "GalleryImage", "VaultClosed"]);
     let logo = find_key_image(imgs, &["DieselGameBoxLogo", "ProductLogo"]).unwrap_or_default();
 
-    let capsule = tall.clone().or_else(|| wide.clone()).unwrap_or_default();
-    let main = wide.clone().or_else(|| tall.clone()).unwrap_or_default();
+    let raw_capsule = tall.clone().or_else(|| wide.clone()).unwrap_or_default();
+    let raw_main = wide.clone().or_else(|| tall.clone()).unwrap_or_default();
     let hero_url = hero.clone().or_else(|| wide.clone()).or_else(|| tall.clone()).unwrap_or_default();
+    let capsule = resize_epic_img(&raw_capsule, 360, 480);
+    let main = resize_epic_img(&raw_main, 854, 480);
 
     let short = str_of(offer, "description")
         .unwrap_or("")
@@ -407,6 +422,8 @@ fn parse_slide(slide: &Value, locale: &str, by_id: &HashMap<String, Value>, by_s
     let coming_soon = matched.is_some_and(|m| m["comingSoon"] == true);
     let store_url = store_url_for(locale, &resolved_slug, is_bundle);
 
+    let capsule = resize_epic_img(&thumb, 360, 480);
+    let main = resize_epic_img(&hero, 854, 480);
     Some(json!({
         "appid": format!("epicstore:{resolved_id}"),
         "epicId": resolved_id,
@@ -423,9 +440,9 @@ fn parse_slide(slide: &Value, locale: &str, by_id: &HashMap<String, Value>, by_s
         "released": released,
         "releaseText": if coming_soon { &released } else { "" },
         "art": {
-            "capsule": thumb,
-            "main": hero,
-            "header": hero,
+            "capsule": capsule,
+            "main": main,
+            "header": main,
             "hero": hero,
             "hero2x": hero,
             "background": hero,
@@ -662,7 +679,7 @@ async fn load_shelves(app: &AppHandle, lang: &str) -> Result<ShelvesData, String
         }
     }
 
-    let disk_path = cache_dir(app).join(format!("shelves-{locale}-{country}.json"));
+    let disk_path = cache_dir(app).join(format!("shelves-v2-{locale}-{country}.json"));
     if let Some(cached) = read_disk_cache(&disk_path) {
         if let (Some(shelves), Some(all_items)) = (cached.get("shelves"), cached["allItems"].as_array()) {
             let data = ShelvesData {
@@ -882,13 +899,14 @@ fn parse_product_detail(base_item: Option<&Value>, cms_json: Option<&Value>, slu
                 art.insert("background".into(), json!(bg));
                 art.insert("hasHero".into(), json!(true));
                 if art.get("header").and_then(Value::as_str).unwrap_or("").is_empty() {
-                    art.insert("header".into(), json!(bg));
-                    art.insert("main".into(), json!(bg));
+                    let wide_thumb = resize_epic_img(&bg, 854, 480);
+                    art.insert("header".into(), json!(wide_thumb));
+                    art.insert("main".into(), json!(wide_thumb));
                 }
             }
             if let Some(port) = str_of(hero_obj, "portraitBackgroundImageUrl").and_then(https_url) {
                 if art.get("capsule").and_then(Value::as_str).unwrap_or("").is_empty() {
-                    art.insert("capsule".into(), json!(port));
+                    art.insert("capsule".into(), json!(resize_epic_img(&port, 360, 480)));
                     art.insert("hasCapsule".into(), json!(true));
                 }
             }
@@ -899,7 +917,7 @@ fn parse_product_detail(base_item: Option<&Value>, cms_json: Option<&Value>, slu
         let push_shot = |src: &str, shots: &mut Vec<Value>, seen: &mut HashSet<String>| {
             if let Some(u) = https_url(src) {
                 if seen.insert(u.clone()) && shots.len() < 12 {
-                    shots.push(json!({ "thumb": u, "full": u }));
+                    shots.push(json!({ "thumb": resize_epic_img(&u, 854, 480), "full": u }));
                 }
             }
         };
@@ -1199,5 +1217,47 @@ mod tests {
 
         let by_dev = search_items(&items, "projekt");
         assert_eq!(by_dev.len(), 2);
+    }
+
+    #[test]
+    fn resizes_epic_cdn_images_and_keeps_logo_and_hero_raw() {
+        assert_eq!(
+            resize_epic_img("https://cdn1.epicgames.com/salesEvent/cover.jpg", 360, 480),
+            "https://cdn1.epicgames.com/salesEvent/cover.jpg?resize=1&w=360&h=480&quality=medium"
+        );
+        assert_eq!(
+            resize_epic_img("https://cdn2.unrealengine.com/wide.jpg?foo=1", 854, 480),
+            "https://cdn2.unrealengine.com/wide.jpg?foo=1&resize=1&w=854&h=480&quality=medium"
+        );
+        // Already resized or non-Epic URL stays untouched.
+        assert_eq!(
+            resize_epic_img("https://cdn1.epicgames.com/x.jpg?resize=1&w=360&h=480&quality=medium", 854, 480),
+            "https://cdn1.epicgames.com/x.jpg?resize=1&w=360&h=480&quality=medium"
+        );
+        assert_eq!(
+            resize_epic_img("https://shared.akamai.steamstatic.com/a.jpg", 360, 480),
+            "https://shared.akamai.steamstatic.com/a.jpg"
+        );
+
+        let offer = json!({
+            "id": "o1",
+            "namespace": "ns1",
+            "title": "Test Game",
+            "offerType": "BASE_GAME",
+            "keyImages": [
+                { "type": "OfferImageTall", "url": "https://cdn1.epicgames.com/tall.jpg" },
+                { "type": "OfferImageWide", "url": "https://cdn2.unrealengine.com/wide.jpg" },
+                { "type": "DieselGameBoxLogo", "url": "https://cdn2.unrealengine.com/logo.png" },
+                { "type": "GalleryImage", "url": "https://cdn1.epicgames.com/shot.jpg" }
+            ]
+        });
+        let parsed = parse_offer(&offer, "pt-BR", false, false).unwrap();
+        assert_eq!(parsed["art"]["capsule"], "https://cdn1.epicgames.com/tall.jpg?resize=1&w=360&h=480&quality=medium");
+        assert_eq!(parsed["art"]["main"], "https://cdn2.unrealengine.com/wide.jpg?resize=1&w=854&h=480&quality=medium");
+        assert_eq!(parsed["art"]["header"], "https://cdn2.unrealengine.com/wide.jpg?resize=1&w=854&h=480&quality=medium");
+        assert_eq!(parsed["art"]["hero"], "https://cdn2.unrealengine.com/wide.jpg");
+        assert_eq!(parsed["art"]["logo"], "https://cdn2.unrealengine.com/logo.png");
+        assert_eq!(parsed["screenshots"][0]["thumb"], "https://cdn1.epicgames.com/shot.jpg?resize=1&w=854&h=480&quality=medium");
+        assert_eq!(parsed["screenshots"][0]["full"], "https://cdn1.epicgames.com/shot.jpg");
     }
 }

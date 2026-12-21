@@ -150,7 +150,7 @@ export function heroOf(item) {
 
 /** A picture from Steam's CDN (streamed, not saved); fallback when it isn't there. */
 function remoteImg(src, fallback = null, cls = '') {
-  const img = h('img', { class: cls, alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' });
+  const img = h('img', { class: cls, alt: '', loading: 'eager', decoding: 'async', draggable: 'false' });
   img.onerror = () => {
     if (fallback && img.getAttribute('src') !== fallback) {
       img.classList.add('fallback');
@@ -214,7 +214,7 @@ const nearStore = new IntersectionObserver((entries) => {
       art.append(remoteImg(a.header, null, 'st-blur'), remoteImg(a.header, null, 'st-head'));
     }
   }
-}, { rootMargin: '20%' });
+}, { rootMargin: '60%' });
 
 /** kind: 'tall' (the library capsule, 2:3), 'wide' (the store capsule, 616 × 353). */
 function storeTile(item, kind = 'tall') {
