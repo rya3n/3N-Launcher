@@ -1744,4 +1744,18 @@ export default {
   "View in Epic Games": "Ver na Epic Games",
   "Can’t reach the Epic Games Store: {e}": "Não foi possível acessar a Loja Epic Games: {e}",
   "Search Epic Games, Steam & Game Pass": "Buscar na Epic Games, Steam e Game Pass",
+  // Download store identification & chooser
+  "Download on Steam": "Baixar na Steam",
+  "Download on Epic Games": "Baixar na Epic Games",
+  "Download on Xbox": "Baixar no Xbox",
+  "Downloading from Steam": "Baixando pela Steam",
+  "Downloading from Epic Games": "Baixando pela Epic Games",
+  "Downloading from Xbox": "Baixando pelo Xbox",
+  "Download from Steam": "Baixar pela Steam",
+  "Download from Epic Games": "Baixar pela Epic Games",
+  "Download from Xbox": "Baixar pelo Xbox",
+  "Download · Choose Store": "Baixar · Escolher loja",
+  "Choose Store": "Escolher loja",
+  "You own this game on more than one store. Choose where to download:": "Você tem este jogo em mais de uma loja. Escolha onde deseja baixar:",
+  "Already installed on {store}.": "Este jogo já está instalado em: {store}.",
 };

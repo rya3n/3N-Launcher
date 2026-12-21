@@ -18,6 +18,60 @@ import { t } from '../i18n.js';
 import { ACTIVE } from './downloadBatch.js';
 export { ACTIVE };
 
+const STORE_META = {
+  steam: { icon: 'steam', label: 'Steam', downloadingKey: 'Downloading from Steam', downloadOnKey: 'Download on Steam', fromKey: 'Download from Steam' },
+  epic: { icon: 'epic', label: 'Epic Games', downloadingKey: 'Downloading from Epic Games', downloadOnKey: 'Download on Epic Games', fromKey: 'Download from Epic Games' },
+  xbox: { icon: 'download', label: 'Xbox', downloadingKey: 'Downloading from Xbox', downloadOnKey: 'Download on Xbox', fromKey: 'Download from Xbox' },
+};
+
+const normTitle = (s) => String(s || '').toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+export function storeMeta(source) {
+  return STORE_META[source] || { icon: 'download', label: 'PC', downloadingKey: 'Downloading…', downloadOnKey: 'Download', fromKey: 'Download' };
+}
+
+export function storeBadgeHtml(source) {
+  const m = storeMeta(source);
+  return `<span class="store-pill">${icon(m.icon)}<span>${escapeHtml(t(m.label))}</span></span>`;
+}
+
+/**
+ * Returns every owned copy of `game` across Steam, Epic Games, and Xbox,
+ * deduplicated by store (keeping `game` itself first).
+ */
+export function ownedCopiesOf(game) {
+  if (!game) return [];
+  const allowed = new Set(['steam', 'epic', 'xbox']);
+  const title = normTitle(game.name);
+  const appid = game.steamAppId ? String(game.steamAppId) : '';
+  const bySource = new Map();
+  if (allowed.has(game.source)) bySource.set(game.source, game);
+  for (const g of state.games || []) {
+    if (!allowed.has(g.source)) continue;
+    const sameId = appid && g.steamAppId && String(g.steamAppId) === appid;
+    const sameTitle = title && normTitle(g.name) === title;
+    if (!sameId && !sameTitle) continue;
+    const prev = bySource.get(g.source);
+    if (!prev) bySource.set(g.source, g);
+    else if (prev !== game && !isInstalled(prev) && isInstalled(g)) bySource.set(g.source, g);
+  }
+  const list = [...bySource.values()];
+  list.sort((a, b) => (a.source === game.source ? -1 : b.source === game.source ? 1 : 0));
+  return list;
+}
+
+/** Label and icon for a game's Download button (including multi-store choice). */
+export function downloadButtonMeta(game) {
+  const copies = ownedCopiesOf(game);
+  const downloadable = copies.filter((c) => !isInstalled(c));
+  if (downloadable.length > 1) {
+    return { label: 'Download · Choose Store', icon: 'download', withIcon: true, copies, downloadable };
+  }
+  const target = downloadable[0] || game;
+  const m = storeMeta(target && target.source);
+  return { label: m.downloadOnKey, icon: m.icon, withIcon: true, copies, downloadable };
+}
+
 /** Steam is working on it right now: the bar gets the PS5's moving glow. */
 export const pulsing = (d) => !!d && (d.status === 'downloading' || d.status === 'installing');
 
@@ -166,10 +220,21 @@ export async function startXboxProductInstall(productId, name) {
   }
 }
 
-/** Download a game the account owns: Steam asks where to install it, then it downloads like an update. */
+/** Download a game the account owns: choose store if owned on multiple, then pick drive and start download. */
 export async function startInstall(game) {
   if (!game) return;
   sfx.select();
+  const copies = ownedCopiesOf(game);
+  const downloadable = copies.filter((c) => !isInstalled(c));
+  const installedOthers = copies.filter((c) => isInstalled(c) && c.id !== game.id);
+  if (downloadable.length > 1) {
+    const picked = await chooseStoreDialog(downloadable, game);
+    if (!picked) return;
+    game = picked;
+  }
+  const extraNote = installedOthers.length
+    ? t('Already installed on {store}.', { store: storeMeta(installedOthers[0].source).label })
+    : '';
   // An Xbox game (signed in to Xbox here): the Microsoft Store's install
   // service downloads it in the background, into Downloads; when it can't,
   // the game's page in the Xbox app, where it installs. The library has it as
@@ -182,7 +247,7 @@ export async function startInstall(game) {
     } catch {}
     let target = '';
     if (info && info.libraries.length) {
-      target = await installDialog(game, info);
+      target = await installDialog(game, info, { extraNote });
       if (!target) return;
     }
     try {
@@ -202,7 +267,7 @@ export async function startInstall(game) {
       info = await api.downloadsInstallInfo(game.id);
     } catch {}
     if (info && info.libraries.length) {
-      const base = await installDialog(game, info);
+      const base = await installDialog(game, info, { extraNote });
       if (!base) return;
       try {
         await api.downloadsInstall(game.id, base);
@@ -231,7 +296,7 @@ export async function startInstall(game) {
     info = await api.downloadsInstallInfo(game.id);
   } catch {}
   // No library to choose from (Steam not found…): Steam's own install dialog.
-  const library = info && info.libraries.length ? await installDialog(game, info) : undefined;
+  const library = info && info.libraries.length ? await installDialog(game, info, { extraNote }) : undefined;
   if (library === null) return; // cancelled
   try {
     await api.downloadsInstall(game.id, library);
@@ -243,12 +308,112 @@ export async function startInstall(game) {
 }
 
 /**
+ * PS5-style store picker when the user owns the same game on more than one store.
+ * Resolves with the chosen library entry, or null when cancelled.
+ */
+function chooseStoreDialog(copies, preferredGame) {
+  return new Promise((resolve) => {
+    const optEls = copies.map((c) => {
+      const m = storeMeta(c.source);
+      const el = h('button', {
+        class: 'id-lib sp-store-opt fx',
+        html: `<span class="id-radio"><i></i></span>
+          <span class="id-drive">${icon(m.icon)}</span>
+          <span class="id-text"><b>${escapeHtml(m.label)}</b><em>${escapeHtml(t(m.fromKey))}</em></span>`,
+      });
+      el._copy = c;
+      return el;
+    });
+    const cancel = h('button', { class: 'dlg-btn fx', text: t('Cancel') });
+    const els = [...optEls, cancel];
+    const hints = h('div', { class: 'dlg-hints' });
+    renderHints(hints, [
+      ['confirm', 'Select'],
+      ['back', 'Cancel'],
+    ]);
+    const root = h(
+      'div',
+      { class: 'overlay dialog-overlay' },
+      h(
+        'div',
+        { class: 'dialog install-dialog store-pick-dialog' },
+        h(
+          'div',
+          { class: 'id-head' },
+          h('div', { class: 'id-cover' }, tileArt(preferredGame)),
+          h(
+            'div',
+            { class: 'id-title' },
+            h('div', { class: 'dlg-title', text: preferredGame.name }),
+            h('div', { class: 'id-sizes' }, h('span', { text: t('You own this game on more than one store. Choose where to download:') }))
+          )
+        ),
+        h('div', { class: 'id-label', text: t('Choose Store') }),
+        h('div', { class: 'id-libs' }, ...optEls),
+        h('div', { class: 'dlg-btns' }, cancel),
+        hints
+      )
+    );
+    const startIdx = Math.max(0, copies.findIndex((c) => c.id === preferredGame.id));
+    optEls.forEach((el, i) => el.classList.toggle('on', i === startIdx));
+    const nav = new FocusList(els, {
+      index: startIdx,
+      onChange: (_el, idx) => optEls.forEach((b, j) => b.classList.toggle('on', j === idx)),
+    });
+    els.forEach((el, i) => {
+      el.addEventListener('mouseenter', () => mouseActive() && nav.set(i));
+      el.addEventListener('click', () => {
+        nav.set(i);
+        press();
+      });
+    });
+    function press() {
+      const el = nav.current;
+      if (!el) return;
+      if (el === cancel) return done(null);
+      done(el._copy);
+    }
+    let resolved = false;
+    const ctl = mountOverlay(
+      root,
+      (action) => {
+        if (action === 'up' || action === 'down' || action === 'left' || action === 'right') {
+          const d = action === 'up' || action === 'left' ? -1 : 1;
+          if (nav.move(d)) sfx.move();
+          else sfx.bump();
+        } else if (action === 'confirm') press();
+        else if (action === 'back') done(null);
+        return true;
+      },
+      {
+        dimApp: true,
+        onClose: () => {
+          if (!resolved) {
+            resolved = true;
+            resolve(null);
+          }
+        },
+      }
+    );
+    sfx.open();
+    function done(v) {
+      if (resolved) return;
+      resolved = true;
+      v ? sfx.select() : sfx.back();
+      ctl.close();
+      resolve(v);
+    }
+  });
+}
+
+/**
  * The launcher's own "where to install" step (instead of Steam's dialog):
  * the game's sizes and each Steam library drive with its free space.
  * Resolves with the chosen library folder, or null when cancelled.
  */
-function installDialog(game, info) {
+function installDialog(game, info, { extraNote = '' } = {}) {
   return new Promise((resolve) => {
+    const m = storeMeta(game && game.source);
     const need = info.size || info.download || 0;
     const fits = (l) => !need || !l.free || l.free > need * 1.05;
     // Pre-selected: the drive with the most room that fits.
@@ -268,16 +433,17 @@ function installDialog(game, info) {
       el._lib = l;
       return el;
     });
-    const go = h('button', { class: `dlg-btn fx${blocked ? ' disabled' : ''}`, text: t('Download') });
+    const go = h('button', { class: `dlg-btn fx${blocked ? ' disabled' : ''}`, text: t(m.downloadOnKey) });
     const cancel = h('button', { class: 'dlg-btn fx', text: t('Cancel') });
     const els = [...libEls, go, cancel];
-    const note = blocked
+    const baseNote = blocked
       ? t('Close the game first: Steam restarts in the background to start the download.')
       : info.steamRunning
         ? t('Steam restarts in the background to start the download.')
         : info.note
           ? t(info.note)
           : '';
+    const note = [baseNote, extraNote].filter(Boolean).join(' ');
     const hints = h('div', { class: 'dlg-hints' });
     renderHints(hints, [
       ['confirm', 'Select'],
@@ -297,6 +463,7 @@ function installDialog(game, info) {
             'div',
             { class: 'id-title' },
             h('div', { class: 'dlg-title', text: game.name }),
+            h('div', { class: 'id-store', html: `${icon(m.icon)}<span>${escapeHtml(t(m.downloadingKey))}</span>` }),
             h(
               'div',
               { class: 'id-sizes' },

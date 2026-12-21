@@ -549,12 +549,26 @@ html.font-sst .lib-count {
   gap: 0.6rem;
 }
 
+.dl-name-row {
+  display: flex;
+  align-items: center;
+  gap: 1.4rem;
+  min-width: 0;
+  margin-bottom: 0.4rem;
+}
+
 .dl-name {
+  min-width: 0;
   font-size: 3.2rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  margin-bottom: 0.4rem;
+}
+
+.dl-source {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
 }
 
 .dl-line {

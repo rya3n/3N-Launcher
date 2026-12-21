@@ -17,7 +17,7 @@ import { preparePicture } from './pictures.js';
 import { sliderHtml, setSlider, dragSlider } from './slider.js';
 import { sys, mediaCommand, mediaPosition, seekLocal, selectSession, appName, fmtTime } from '../system.js';
 import { t, language } from '../i18n.js';
-import { ACTIVE, statusText, progressOf, fmtLeft, fmtSpeed, startUpdate, startInstall, pulsing } from './downloads.js';
+import { ACTIVE, statusText, progressOf, fmtLeft, fmtSpeed, startUpdate, startInstall, pulsing, downloadButtonMeta, ownedCopiesOf, storeMeta } from './downloads.js';
 import { ExploreHub } from './explore.js';
 import { hasAchievements, cachedAchievements, achievementsFor, trophyBoxHtml, trophyCardHtml, openAchievements } from './achievements.js';
 
@@ -219,6 +219,16 @@ export class HubPanel {
     const running = isRunning(g);
     const titleEl = logo ? logoImage(logo, g.name) : h('div', { class: 'hub-title', text: g.name });
     const pt = playtimeOf(g);
+    const dlMeta = downloadButtonMeta(g);
+    const ownedPill = !isInstalled(g) && dlMeta.copies.length
+      ? h('div', {
+          class: 'pill pill-stores',
+          html: dlMeta.copies.map((c) => {
+            const sm = storeMeta(c.source);
+            return `${icon(sm.icon)}<span>${escapeHtml(sm.label)}</span>`;
+          }).join('<span class="pill-sep">·</span>'),
+        })
+      : null;
     this.main.append(
       h('div', { class: 'hub-logo-wrap' }, titleEl),
       desc ? h('div', { class: 'hub-desc', text: desc }) : h('div', { class: 'hub-desc dim', text: g.metaStatus === 'pending' ? 'Fetching artwork and details…' : '' }),
@@ -227,6 +237,7 @@ export class HubPanel {
         { class: 'hub-stats' },
         running ? h('div', { class: 'pill running', html: `<i class="dot"></i>Running` }) : null,
         isInstalled(g) ? null : h('div', { class: 'pill', html: `${icon('download')}<span>${escapeHtml(t('Not installed'))}</span>` }),
+        ownedPill,
         pt ? h('div', { class: 'pill hub-pt', html: `${icon('clock')}<span>${fmtPlaytime(pt)}</span>` }) : null
       )
     );
@@ -248,7 +259,7 @@ export class HubPanel {
         : this.dlMode === 'active'
           ? { label: dl.status === 'paused' ? 'Resume' : 'View Download', icon: 'download', primary: true, run: () => (dl.status === 'paused' ? startUpdate(findGame(g.id) || g) : this.host.openView('downloads')) }
           : this.dlMode === 'download'
-            ? { label: 'Download', icon: 'download', primary: true, run: () => startInstall(findGame(g.id) || g) }
+            ? { label: dlMeta.label, icon: dlMeta.icon, withIcon: true, primary: true, run: () => startInstall(findGame(g.id) || g) }
             : { label: 'Play', icon: 'play', primary: true, run: (el) => launchGame(findGame(g.id) || g, { from: el }) };
     this.actionDefs = [primary, { icon: 'more', round: true, label: 'Options', run: (el) => gameOptions(findGame(g.id) || g, el) }];
     if (this.dlMode === 'active' && dl.status === 'paused' && isInstalled(g)) this.actionDefs.splice(1, 0, { label: 'Play', icon: 'play', run: (el) => launchGame(findGame(g.id) || g, { from: el }) });

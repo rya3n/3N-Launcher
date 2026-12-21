@@ -33,7 +33,7 @@ import { optionsMenu, filterPanel, infoDialog, screenshotViewer } from '../ui/di
 import { createOSK } from '../ui/osk.js';
 import { renderHints } from '../ui/glyphs.js';
 import { launchGame } from '../ui/gameactions.js';
-import { startInstall, startXboxProductInstall } from '../ui/downloads.js';
+import { startInstall, startXboxProductInstall, downloadButtonMeta } from '../ui/downloads.js';
 import { t, language } from '../i18n.js';
 
 /* ------------------------------------------------------------------ */
@@ -1046,6 +1046,7 @@ export class StoreView {
 /** Options on a store tile: its page, store page, a download for owned, free, or Game Pass games. */
 export function storeItemOptions(item, anchor) {
   const g = ownedGame(item.appid, item);
+  const dlMeta = g && !isInstalled(g) ? downloadButtonMeta(g) : null;
   if (item.source === 'xbox') {
     const pid = item.productId || String(item.appid || '').replace(/^xbox:/i, '');
     return optionsMenu({
@@ -1054,7 +1055,7 @@ export function storeItemOptions(item, anchor) {
       wide: true,
       items: [
         g && isInstalled(g) ? { label: 'Play', icon: 'play', run: () => launchGame(g, { from: anchor }) } : null,
-        g && !isInstalled(g) ? { label: 'Download', icon: 'download', run: () => startInstall(g) } : null,
+        dlMeta ? { label: dlMeta.label, icon: dlMeta.icon, run: () => startInstall(g) } : null,
         !g && !item.comingSoon ? { label: 'Download', icon: 'download', run: () => startXboxProductInstall(pid, item.name) } : null,
         { label: 'Open in the Xbox App', icon: 'download', run: () => api.downloadsOpenXbox(pid) },
       ].filter(Boolean),
@@ -1067,7 +1068,7 @@ export function storeItemOptions(item, anchor) {
       wide: true,
       items: [
         g && isInstalled(g) ? { label: 'Play', icon: 'play', run: () => launchGame(g, { from: anchor }) } : null,
-        g && !isInstalled(g) ? { label: 'Download', icon: 'download', run: () => startInstall(g) } : null,
+        dlMeta ? { label: dlMeta.label, icon: dlMeta.icon, run: () => startInstall(g) } : null,
         { label: 'View in Epic Games', icon: 'epic', run: () => api.openExternal(epicStoreUrl(item)) },
       ].filter(Boolean),
     });
@@ -1078,7 +1079,7 @@ export function storeItemOptions(item, anchor) {
     wide: true,
     items: [
       g && isInstalled(g) ? { label: 'Play', icon: 'play', run: () => launchGame(g, { from: anchor }) } : null,
-      g && !isInstalled(g) ? { label: 'Download', icon: 'download', run: () => startInstall(g) } : null,
+      dlMeta ? { label: dlMeta.label, icon: dlMeta.icon, run: () => startInstall(g) } : null,
       !g && item.price && item.price.free ? { label: 'Download', icon: 'download', run: () => installFree(item) } : null,
       { label: 'View in Steam', icon: 'steam', run: () => api.openExternal(`steam://store/${item.appid}`) },
     ].filter(Boolean),
@@ -1170,7 +1171,10 @@ export class StoreAppView {
     const it = this.item;
     const g = ownedGame(this.appid, it);
     if (g && isInstalled(g)) return { label: 'Play', icon: 'play', run: (el) => launchGame(g, { from: el }) };
-    if (g) return { label: 'Download', icon: 'download', run: () => startInstall(g) };
+    if (g) {
+      const dlMeta = downloadButtonMeta(g);
+      return { label: dlMeta.label, icon: dlMeta.icon, withIcon: true, run: () => startInstall(g) };
+    }
     if (this.isXbox) {
       const soon = (it && it.comingSoon) || (this.details && this.details.comingSoon);
       if (soon) return { label: 'Open in the Xbox App', icon: 'download', withIcon: true, run: () => api.downloadsOpenXbox(this.productId) };

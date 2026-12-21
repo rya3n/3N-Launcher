@@ -15,7 +15,7 @@ import { FocusList, mountOverlay } from '../ui/overlay.js';
 import { optionsMenu, confirmDialog } from '../ui/dialogs.js';
 import { renderHints } from '../ui/glyphs.js';
 import { tileArt } from '../ui/tiles.js';
-import { ACTIVE, statusText, progressOf, sizeLine, fmtSpeed, startUpdate, pulsing } from '../ui/downloads.js';
+import { ACTIVE, statusText, progressOf, sizeLine, fmtSpeed, startUpdate, pulsing, storeBadgeHtml } from '../ui/downloads.js';
 import { t } from '../i18n.js';
 
 const SECTIONS = [
@@ -205,6 +205,7 @@ export class DownloadsView {
       if (d.name !== lastGame) frag.push(h('div', { class: 'dl-group', text: d.name }));
       lastGame = d.name;
       const g = d.gameId ? findGame(d.gameId) : null;
+      const src = d.xbox ? 'xbox' : (d.legendary || d.source === 'epic') ? 'epic' : (g && g.source) || d.source || 'steam';
       const cover = g ? h('div', { class: 'dl-cover' }, tileArt(g)) : h('div', { class: 'dl-cover empty', html: icon('download') });
       const row = h(
         'button',
@@ -220,7 +221,7 @@ export class DownloadsView {
         h(
           'div',
           { class: 'dl-info' },
-          h('div', { class: 'dl-name', text: d.name }),
+          h('div', { class: 'dl-name-row' }, h('div', { class: 'dl-name', text: d.name }), h('span', { class: 'dl-source', html: storeBadgeHtml(src) })),
           h('div', { class: 'dl-line' }, h('span', { class: 'dl-state' }), h('span', { class: 'dl-size' })),
           h('div', { class: 'dl-line dl-line2 empty' }, h('span', { class: 'dl-sub' }), h('span', { class: 'dl-speed' })),
           h('div', { class: 'dl-bar' }, h('i'))

@@ -1977,6 +1977,58 @@ html.font-sst .cm-item {
   min-width: 0;
 }
 
+.id-store {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.9rem;
+  margin-top: 1rem;
+  padding: 0.55rem 1.4rem;
+  border-radius: 99rem;
+  background: rgba(255, 255, 255, 0.09);
+  font-size: 1.9rem;
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.id-store svg {
+  width: 2rem;
+  height: 2rem;
+}
+
+.store-pick-dialog .id-lib {
+  grid-template-columns: auto auto 1fr;
+  padding: 2rem 2.2rem;
+}
+
+.store-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.35rem 1.1rem;
+  border-radius: 99rem;
+  background: rgba(255, 255, 255, 0.09);
+  font-size: 1.7rem;
+  font-weight: 500;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.store-pill svg {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.pill-stores {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.pill-stores .pill-sep {
+  opacity: 0.55;
+  margin: 0 0.2rem;
+}
+
 .id-sizes {
   display: flex;
   flex-wrap: wrap;
