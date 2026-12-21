@@ -840,8 +840,8 @@ export class StoreView {
     return this.pages[this.tab] || null;
   }
 
-  setTab(key, sound = 'tab') {
-    if (key === this.tab && this.page) return;
+  setTab(key, sound = 'tab', { force = false } = {}) {
+    if (!force && key === this.tab && this.page) return;
     if (this.page) this.page.blur();
     this.tab = key;
     if (sound) sfx[sound]();
@@ -1022,14 +1022,15 @@ export class StoreView {
 
   show(params = {}, dir) {
     this.active = true;
+    let target = this.tab;
     if (dir !== 'back') {
-      if (params.tab && TABS.some((x) => x.key === params.tab)) this.tab = params.tab;
+      target = params.tab && TABS.some((x) => x.key === params.tab) ? params.tab : 'latest';
       this.zone = 'page';
     }
-    this.tabNav.set(TABS.findIndex((x) => x.key === this.tab), { silent: true });
-    const first = !this.page;
-    this.setTab(this.tab, null);
-    if (!first && this.page) this.page.focus();
+    this.tabNav.set(TABS.findIndex((x) => x.key === target), { silent: true });
+    const switching = target !== this.tab || !this.pages[target];
+    this.setTab(target, null, { force: switching });
+    if (!switching && this.page) this.page.focus();
     this.repaintPrices();
   }
 

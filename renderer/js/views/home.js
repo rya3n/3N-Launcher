@@ -744,7 +744,7 @@ export class HomeView {
     else if (it.type === 'library') this.enterLibrary();
     else if (it.type === 'store') {
       sfx.select();
-      this.router.open('store');
+      this.router.open('store', { tab: 'latest' });
     } else if (it.type === 'epicstore') {
       sfx.select();
       this.router.open('store', { tab: 'epic' });
