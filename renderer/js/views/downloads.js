@@ -310,7 +310,7 @@ export class DownloadsView {
       title: d.name,
       anchor,
       items: [
-        d.status === 'paused' || d.status === 'error' ? { label: d.status === 'error' ? 'Try Again' : 'Resume', icon: 'download', run: () => g && startUpdate(g) } : null,
+        d.status === 'paused' || d.status === 'error' ? { label: d.status === 'error' ? 'Try Again' : 'Resume', icon: 'download', run: () => (d.store3n ? api.downloadsControl(d.appid, 'retry').catch(() => {}) : g && startUpdate(g)) } : null,
         // Running through Legendary (src-tauri/src/legendary.rs) or the Microsoft Store's
         // install service (xboxinstalls.rs): the launcher's own to pause or cancel.
         (d.legendary || d.xbox) && (d.status === 'downloading' || d.status === 'queued') ? { label: 'Pause', icon: 'pause', run: () => api.downloadsControl(d.appid, 'pause') } : null,

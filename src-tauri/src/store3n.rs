@@ -118,8 +118,8 @@ pub const CATALOG: &[CatalogEntry] = &[CatalogEntry {
     genres_en: "Platformer, Adventure, Action",
     short_pt: "King K. Rool e os Kremlings roubaram o estoque de bananas da Ilha Donkey Kong! Encare selvas, minas, recifes e geleiras com Donkey e Diddy Kong nesta edição recompilada nativamente para PC e totalmente traduzida para português.",
     short_en: "King K. Rool and the Kremlings stole the banana hoard from Donkey Kong Island! Brave jungles, mines, reefs, and glaciers with Donkey and Diddy Kong in this natively recompiled PC edition fully translated into Brazilian Portuguese.",
-    about_pt: "# A aventura clássica, agora nativa para PC\nUm dos maiores clássicos de plataforma de todos os tempos retorna como um port nativo para Windows. Quando o temido King K. Rool e sua tropa de Kremlings invadem a Ilha Donkey Kong e roubam todo o estoque de bananas, cabe a Donkey Kong e Diddy Kong recuperar o tesouro.\n\nAlterne a qualquer momento entre a força de Donkey Kong e a agilidade de Diddy Kong para superar fases icônicas — das trilhas da selva às corridas alucinantes em carrinhos de mina, cavernas submersas e montanhas congeladas — até o confronto final no convés do Gang-Plank Galleon.\n\n# Principais destaques\nExplore 6 mundos repletos de fases secretas, salas de bônus e as letras K-O-N-G.\nConte com a ajuda dos amigos animais: Rambi, Expresso, Enguarde, Winky e Squawks.\nTrilha sonora lendária e jogabilidade fiel ao Super Nintendo original.\n\n# Edição PC (Recompilado)\nExecutável nativo para Windows x64 recompilado a partir do projeto DKC1Recomp, com tradução completa para Português do Brasil, áudio ajustado, suporte direto a controles DualShock 4 e XInput (Xbox), salvamento local na cabana da Candy e alternância entre tela cheia (F11) e proporção 4:3 ou preencher (F6).\n\n# Requisito para jogar\nO executável não inclui a ROM original. Coloque sua própria cópia de Donkey Kong Country (USA) (Rev 1).sfc sem cabeçalho na pasta do jogo.",
-    about_en: "# The Classic Adventure, Now Native on PC\nOne of the greatest platforming classics of all time returns as a native Windows port. When the feared King K. Rool and his Kremling army raid Donkey Kong Island and steal the entire banana hoard, Donkey Kong and Diddy Kong must embark on an island-spanning journey to take it back.\n\nSwap on the fly between Donkey Kong's strength and Diddy Kong's agility across iconic stages — from lush jungle trails to blistering mine cart runs, sunken coral reefs, and icy peaks — all the way to the final showdown aboard Gang-Plank Galleon.\n\n# Key Highlights\nExplore 6 worlds packed with secret stages, bonus rooms, and hidden K-O-N-G letters.\nTeam up with animal buddies: Rambi, Expresso, Enguarde, Winky, and Squawks.\nLegendary soundtrack and gameplay faithful to the original Super Nintendo release.\n\n# PC Edition (Recompiled)\nNative Windows x64 executable recompiled from the public DKC1Recomp project, featuring a complete Brazilian Portuguese translation, tuned audio, direct DualShock 4 and XInput (Xbox) controller support, local saving at Candy's Save Point, and instant fullscreen (F11) and 4:3 / stretch (F6) toggles.\n\n# Requirement\nThe executable does not include the original ROM. Place your own headerless copy of Donkey Kong Country (USA) (Rev 1).sfc inside the game folder to play.",
+    about_pt: "# A aventura clássica, agora nativa para PC\nUm dos maiores clássicos de plataforma de todos os tempos retorna como um port nativo para Windows. Quando o temido King K. Rool e sua tropa de Kremlings invadem a Ilha Donkey Kong e roubam todo o estoque de bananas, cabe a Donkey Kong e Diddy Kong recuperar o tesouro.\n\nAlterne a qualquer momento entre a força de Donkey Kong e a agilidade de Diddy Kong para superar fases icônicas — das trilhas da selva às corridas alucinantes em carrinhos de mina, cavernas submersas e montanhas congeladas — até o confronto final no convés do Gang-Plank Galleon.\n\n# Principais destaques\nExplore 6 mundos repletos de fases secretas, salas de bônus e as letras K-O-N-G.\nConte com a ajuda dos amigos animais: Rambi, Expresso, Enguarde, Winky e Squawks.\nTrilha sonora lendária e jogabilidade fiel ao Super Nintendo original.\n\n# Edição PC (Recompilado)\nExecutável nativo para Windows x64 recompilado a partir do projeto DKC1Recomp, com tradução completa para Português do Brasil, áudio ajustado, suporte direto a controles DualShock 4 e XInput (Xbox), salvamento local na cabana da Candy e alternância entre tela cheia (F11) e proporção 4:3 ou preencher (F6).\n\n# Requisito para jogar\nO executável não inclui a ROM original. Coloque sua própria cópia sem cabeçalho de Donkey Kong Country (USA) (Rev 1).sfc na pasta do jogo para abrir direto, ou selecione o arquivo na janela do jogo.",
+    about_en: "# The Classic Adventure, Now Native on PC\nOne of the greatest platforming classics of all time returns as a native Windows port. When the feared King K. Rool and his Kremling army raid Donkey Kong Island and steal the entire banana hoard, Donkey Kong and Diddy Kong must embark on an island-spanning journey to take it back.\n\nSwap on the fly between Donkey Kong's strength and Diddy Kong's agility across iconic stages — from lush jungle trails to blistering mine cart runs, sunken coral reefs, and icy peaks — all the way to the final showdown aboard Gang-Plank Galleon.\n\n# Key Highlights\nExplore 6 worlds packed with secret stages, bonus rooms, and hidden K-O-N-G letters.\nTeam up with animal buddies: Rambi, Expresso, Enguarde, Winky, and Squawks.\nLegendary soundtrack and gameplay faithful to the original Super Nintendo release.\n\n# PC Edition (Recompiled)\nNative Windows x64 executable recompiled from the public DKC1Recomp project, featuring a complete Brazilian Portuguese translation, tuned audio, direct DualShock 4 and XInput (Xbox) controller support, local saving at Candy's Save Point, and instant fullscreen (F11) and 4:3 / stretch (F6) toggles.\n\n# Requirement\nThe executable does not include the original ROM. Place your own headerless copy of Donkey Kong Country (USA) (Rev 1).sfc in the game folder to launch directly, or select the file in the game window.",
     features_pt: "Um jogador, Port nativo para PC (Windows x64), Suporte completo a controle (Xbox / DualShock 4), Tela cheia e proporção 4:3, Salvamento local, Tradução completa em Português (Brasil)",
     features_en: "Single-player, Native PC port (Windows x64), Full controller support (Xbox / DualShock 4), Fullscreen & 4:3 aspect toggle, Local saves, Full Brazilian Portuguese translation",
     legal_pt: "Port nativo independente para PC baseado no projeto DKC1Recomp (uso não comercial). Donkey Kong Country é marca de Nintendo / Rare.",
@@ -522,6 +522,7 @@ pub async fn product(app: &AppHandle, slug: &str, appid: &str, lang: &str) -> Re
 struct ActiveDownload {
     slug: String,
     name: String,
+    base_dir: String,
     status: String,
     phase: String,
     done: u64,
@@ -566,7 +567,18 @@ fn emit_downloads(app: &AppHandle) {
     send(app, "downloads:state", crate::steamdownloads::public_state(app));
 }
 
-pub fn control(app: &AppHandle, slug: &str, action: &str) -> Result<(), String> {
+fn retry_base_dir(map: &HashMap<String, ActiveDownload>, slug: &str) -> Result<String, String> {
+    let cur = map.get(slug).ok_or_else(|| "Download not found.".to_string())?;
+    if cur.status != "error" {
+        return Err("This game is already downloading.".into());
+    }
+    if cur.base_dir.trim().is_empty() {
+        return Err("Choose where to install it.".into());
+    }
+    Ok(cur.base_dir.clone())
+}
+
+pub async fn control(app: &AppHandle, slug: &str, action: &str) -> Result<(), String> {
     let clean = slug.trim().trim_start_matches("store3n:");
     match action {
         "cancel" => {
@@ -574,6 +586,14 @@ pub fn control(app: &AppHandle, slug: &str, action: &str) -> Result<(), String> 
                 d.cancel.store(true, Ordering::SeqCst);
             }
             emit_downloads(app);
+            Ok(())
+        }
+        "retry" => {
+            let base_dir = {
+                let map = DOWNLOADS.lock().unwrap();
+                retry_base_dir(&map, clean)?
+            };
+            install(app, clean, &base_dir).await?;
             Ok(())
         }
         _ => Err("Unsupported download action.".into()),
@@ -632,6 +652,7 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
             ActiveDownload {
                 slug: entry.slug.to_string(),
                 name: entry.name.to_string(),
+                base_dir: base.clone(),
                 status: "downloading".into(),
                 phase: "preparing".into(),
                 done: 0,
@@ -1142,6 +1163,7 @@ mod tests {
         let d = ActiveDownload {
             slug: "donkey-kong-country".into(),
             name: "Donkey Kong Country".into(),
+            base_dir: r"D:\3N Games".into(),
             status: "downloading".into(),
             phase: String::new(),
             done: 1024,
@@ -1158,5 +1180,33 @@ mod tests {
         assert_eq!(j["store3n"], true);
         assert_eq!(j["install"], true);
         assert_eq!(j["status"], "downloading");
+    }
+
+    #[test]
+    fn retry_base_dir_allows_only_failed_downloads_with_folder() {
+        let make = |status: &str, base_dir: &str| ActiveDownload {
+            slug: "donkey-kong-country".into(),
+            name: "Donkey Kong Country".into(),
+            base_dir: base_dir.into(),
+            status: status.into(),
+            phase: String::new(),
+            done: 0,
+            total: 4096,
+            speed: 0.0,
+            eta: 0.0,
+            error: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        let mut map = HashMap::new();
+        assert!(retry_base_dir(&map, "donkey-kong-country").is_err());
+
+        map.insert("donkey-kong-country".into(), make("downloading", r"D:\3N Games"));
+        assert!(retry_base_dir(&map, "donkey-kong-country").is_err());
+
+        map.insert("donkey-kong-country".into(), make("error", "   "));
+        assert!(retry_base_dir(&map, "donkey-kong-country").is_err());
+
+        map.insert("donkey-kong-country".into(), make("error", r"D:\3N Games"));
+        assert_eq!(retry_base_dir(&map, "donkey-kong-country").unwrap(), r"D:\3N Games");
     }
 }

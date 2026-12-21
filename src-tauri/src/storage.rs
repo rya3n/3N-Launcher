@@ -488,7 +488,7 @@ pub async fn remove(app: &AppHandle, ids: Vec<Value>) -> Result<Value, String> {
                 if SHORTCUT.is_match(p) && Path::new(p).exists() {
                     crate::winapi::trash(p);
                 }
-                if g["source"] == "manual" {
+                if matches!(g["source"].as_str(), Some("manual" | "store3n")) {
                     library::forget(app, g["id"].as_str().unwrap_or(""));
                 }
                 // Installed through Legendary: it forgets the install too.

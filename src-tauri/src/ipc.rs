@@ -1068,7 +1068,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                 return Ok(steamdownloads::public_state(&app));
             }
             if let Some(slug) = appid.strip_prefix("store3n:") {
-                crate::store3n::control(&app, slug, &s_or_empty(&arg(&args, 1)))?;
+                crate::store3n::control(&app, slug, &s_or_empty(&arg(&args, 1))).await?;
                 return Ok(steamdownloads::public_state(&app));
             }
             let Some(app_name) = appid.strip_prefix("legendary:") else { return Err("That download can't be changed here.".into()) };
