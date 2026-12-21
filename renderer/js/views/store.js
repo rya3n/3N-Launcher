@@ -658,7 +658,7 @@ class GridPage {
 /* ------------------------------------------------------------------ */
 
 const TABS = [
-  { key: 'latest', label: 'Latest' },
+  { key: 'latest', label: 'Steam' },
   { key: 'collections', label: 'Collections' },
   { key: 'deals', label: 'Deals' },
   { key: 'gamepass', label: 'Game Pass' },
