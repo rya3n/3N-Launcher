@@ -18,7 +18,7 @@ use sha2::{Digest, Sha512};
 use std::{path::PathBuf, sync::Mutex, time::Duration};
 use tauri::AppHandle;
 
-const REPO: &str = "arisqz/PS5-GameLauncher";
+const REPO: &str = "rya3n/3N-Launcher";
 const AUTO_EVERY: u64 = 6 * 60 * 60 * 1000;
 
 fn releases_url() -> String {
@@ -443,4 +443,25 @@ pub fn install(app: &AppHandle) -> Result<Value, String> {
         crate::games::quit(&app);
     });
     Ok(json!(true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn updater_targets_3n_launcher_repo() {
+        let api = releases_url();
+        let web = page();
+        assert_eq!(api, "https://api.github.com/repos/rya3n/3N-Launcher/releases?per_page=10");
+        assert_eq!(web, "https://github.com/rya3n/3N-Launcher/releases/latest");
+        assert!(!api.contains("arisqz"));
+        assert!(!web.contains("arisqz"));
+    }
+
+    #[test]
+    fn compares_versions_correctly() {
+        assert_eq!(compare_versions("v2.0.3", "2.0.2"), std::cmp::Ordering::Greater);
+        assert_eq!(compare_versions("v2.0.2", "2.0.2"), std::cmp::Ordering::Equal);
+    }
 }
