@@ -33,6 +33,7 @@ mod startup;
 mod steamdownloads;
 mod steamfriends;
 mod steamowned;
+mod steam_profile;
 mod steamstore;
 mod storage;
 mod store;
@@ -271,6 +272,9 @@ fn main() {
     }
     if settings.data["launchAtStartup"] == true {
         startup::refresh();
+    }
+    if steam_profile::sync_on_startup(&dirs.avatars, &mut settings.data) {
+        save_settings = true;
     }
     let settings = settings.shared();
     if save_settings {
