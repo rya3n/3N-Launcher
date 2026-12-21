@@ -10,6 +10,7 @@ mod emu_achievements;
 mod emulators;
 mod emus;
 mod epicdownloads;
+mod epicstore;
 mod encoders;
 mod files;
 mod gamepass;

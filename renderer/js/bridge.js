@@ -169,6 +169,10 @@
     gamepassBrowse: 'gamepass:browse',
     gamepassSearch: 'gamepass:search',
     gamepassProduct: 'gamepass:product',
+    epicstoreShelves: 'epicstore:shelves',
+    epicstoreFeatured: 'epicstore:featured',
+    epicstoreSearch: 'epicstore:search',
+    epicstoreProduct: 'epicstore:product',
 
     updateState: 'update:state',
     updateCheck: 'update:check',

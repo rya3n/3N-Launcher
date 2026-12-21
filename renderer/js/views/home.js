@@ -25,7 +25,7 @@ import { addGameFolder } from '../ui/filebrowser.js';
 import { themeFocus } from '../thememusic.js';
 import { exploreBackground } from '../ps5media.js';
 import { designArt, designBannerOn } from '../appearance.js';
-import { storeFeatured, heroOf } from './store.js';
+import { storeFeatured, epicStoreFeatured, heroOf } from './store.js';
 
 // The PS5's game row (NPXS40002, its "strand"): tiles 106 px, the focused one
 // scaled 1.585 to 168 px; 8 px between two tiles (itemMargin), and 16.8 px
@@ -244,6 +244,8 @@ export class HomeView {
       items.push({ type: 'explore', key: 'explore' });
       // The Steam Store next to it, where the PS5 has PlayStation Store (when Steam is here).
       if ((state.info.steam || state.games.some((g) => g.source === 'steam')) && s.homeStore !== false) items.push({ type: 'store', key: 'store' });
+      // The Epic Games Store next to Steam Store (when Epic is configured or has games).
+      if ((state.info.epic || state.games.some((g) => g.source === 'epic')) && s.homeStore !== false) items.push({ type: 'epicstore', key: 'epicstore' });
       if (!state.games.length) items.push({ type: 'add', key: 'add' });
       for (const g of list) items.push({ type: 'game', key: `g:${g.id}`, game: g });
     } else {
@@ -426,7 +428,7 @@ export class HomeView {
           ? it.game.name
           : it.type === 'nowplaying'
             ? appName(sys.media && sys.media.app)
-            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
+            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', epicstore: 'Epic Games Store', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
     }
     // The title children are new on every selection, so their animation
     // restarts without flushing the entire carousel's pending layout.
@@ -458,6 +460,15 @@ export class HomeView {
     if (it && it.type === 'store') {
       heroBg.set(null, { dir });
       storeFeatured().then((list) => {
+        const url = heroOf(list[0]);
+        if (url && this.active && this.items[this.sel] === it) heroBg.set(url, { dir });
+      });
+      return;
+    }
+    // The Epic Games Store: its first featured game's art (streamed from Epic).
+    if (it && it.type === 'epicstore') {
+      heroBg.set(null, { dir });
+      epicStoreFeatured().then((list) => {
         const url = heroOf(list[0]);
         if (url && this.active && this.items[this.sel] === it) heroBg.set(url, { dir });
       });
@@ -596,7 +607,7 @@ export class HomeView {
    */
   syncHubDeep(z) {
     const it = this.items[this.sel];
-    const want = (z === 'actions' || z === 'cards') && !!it && it.type !== 'explore' && it.type !== 'library' && it.type !== 'store';
+    const want = (z === 'actions' || z === 'cards') && !!it && it.type !== 'explore' && it.type !== 'library' && it.type !== 'store' && it.type !== 'epicstore';
     const was = this.el.classList.contains('hub-deep');
     if (want === was) return;
     const [ghTile, ghName] = this.gameHead.children;
@@ -734,6 +745,9 @@ export class HomeView {
     else if (it.type === 'store') {
       sfx.select();
       this.router.open('store');
+    } else if (it.type === 'epicstore') {
+      sfx.select();
+      this.router.open('store', { tab: 'epic' });
     } else if (it.type === 'media-empty') {
       sfx.select();
       this.router.open('library', { tab: 'media' });
@@ -843,6 +857,7 @@ export class HomeView {
         if (this.items[this.sel]?.type === 'explore') this.focusZone('widgets');
         else if (this.items[this.sel]?.type === 'library') this.enterLibrary('down');
         else if (this.items[this.sel]?.type === 'store') this.activateTile();
+        else if (this.items[this.sel]?.type === 'epicstore') this.activateTile();
         else this.focusZone('actions', 0);
         break;
       case 'confirm':

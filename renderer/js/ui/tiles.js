@@ -153,6 +153,9 @@ export function specialArt(kind) {
   if (kind === 'store') {
     return h('div', { class: 'tile-art special store-art', html: icon('bag') });
   }
+  if (kind === 'epicstore') {
+    return h('div', { class: 'tile-art special epicstore-art', html: icon('epicBag') });
+  }
   if (kind === 'media') {
     return h('div', { class: 'tile-art special media-art', html: icon('music') });
   }

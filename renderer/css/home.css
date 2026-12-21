@@ -997,20 +997,23 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
    blur, no edge), and its glyph half the tile wide, in a light grey. */
 .tile-library .tile-inner,
 .tile-explore .tile-inner,
-.tile-store .tile-inner {
+.tile-store .tile-inner,
+.tile-epicstore .tile-inner {
   background: rgba(8, 9, 12, 0.62);
 }
 
 .library-art,
 .explore-art,
-.store-art {
+.store-art,
+.epicstore-art {
   background: transparent;
   color: #dedddc;
 }
 
 .tile-art.library-art svg,
 .tile-art.explore-art svg,
-.tile-art.store-art svg {
+.tile-art.store-art svg,
+.tile-art.epicstore-art svg {
   width: 54.5%;
   height: 54.5%;
 }

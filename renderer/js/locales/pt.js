@@ -1731,4 +1731,17 @@ export default {
   "PlayStation (Emulated)": "PlayStation (emulado)",
   // Emulators: Kyty
   "A PS4 game that shadPS4 has too is in the library once, and starts with shadPS4.": "Um jogo de PS4 que o shadPS4 também tem aparece uma vez só na biblioteca e inicia com o shadPS4.",
+  // Epic Games Store
+  "Epic Games Store": "Loja Epic Games",
+  "Find new games, weekly freebies and deals on Epic Games. Buying and claiming happen on Epic; games you own download from here.": "Encontre novos jogos, jogos grátis da semana e ofertas na Epic Games. Compras e resgates acontecem na Epic; jogos que você possui baixam por aqui.",
+  "Free This Week": "Grátis esta semana",
+  "Featured Discounts": "Descontos em destaque",
+  "Top New Releases": "Principais lançamentos",
+  "Epic Exclusives": "Exclusivos da Epic",
+  "Recently Updated": "Atualizados recentemente",
+  "Buy in Epic Games": "Comprar na Epic Games",
+  "Claim in Epic Games": "Resgatar na Epic Games",
+  "View in Epic Games": "Ver na Epic Games",
+  "Can’t reach the Epic Games Store: {e}": "Não foi possível acessar a Loja Epic Games: {e}",
+  "Search Epic Games, Steam & Game Pass": "Buscar na Epic Games, Steam e Game Pass",
 };

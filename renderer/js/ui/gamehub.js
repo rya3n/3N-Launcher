@@ -198,6 +198,7 @@ export class HubPanel {
     if (item.type === 'game') this.buildGame(item.game);
     else if (item.type === 'library') this.buildLibrary();
     else if (item.type === 'store') this.buildStore();
+    else if (item.type === 'epicstore') this.buildEpicStore();
     else if (item.type === 'explore') this.buildExplore(animate);
     else if (item.type === 'media-empty') this.buildMediaEmpty();
     else if (item.type === 'nowplaying') this.buildNowPlaying();
@@ -363,6 +364,16 @@ export class HubPanel {
     this.main.append(
       h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t('Steam Store') })),
       h('div', { class: 'hub-desc', text: t('Find new games and deals on Steam. Buying happens in Steam; games you own and free games download from here.') })
+    );
+  }
+
+  /** The Epic Games Store tile: what it is; ✕ or Down opens it (views/store.js). */
+  buildEpicStore() {
+    this.actionDefs = [];
+    this.cardDefs = [];
+    this.main.append(
+      h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t('Epic Games Store') })),
+      h('div', { class: 'hub-desc', text: t('Find new games, weekly freebies and deals on Epic Games. Buying and claiming happen on Epic; games you own download from here.') })
     );
   }
 

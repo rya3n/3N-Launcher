@@ -1129,6 +1129,11 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         }
         "gamepass:search" => crate::gamepass::search(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
         "gamepass:product" => crate::gamepass::product(&s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
+        // Epic Games Store public catalog (epicstore.rs): zero login required.
+        "epicstore:shelves" => crate::epicstore::shelves(&app, &s_or_empty(&arg(&args, 0))).await,
+        "epicstore:featured" => crate::epicstore::featured(&app, &s_or_empty(&arg(&args, 0))).await,
+        "epicstore:search" => crate::epicstore::search(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
+        "epicstore:product" => crate::epicstore::product(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1)), &s_or_empty(&arg(&args, 2))).await,
         "cache:size" => Ok(json!(library::cache_size(&app).await)),
         "app:dataDir" => Ok(json!(l.dirs.data.to_string_lossy())),
         "app:openExternal" => {
