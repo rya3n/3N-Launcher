@@ -730,7 +730,7 @@ pub async fn fetch_metadata(app: &AppHandle, ids: Vec<String>, refresh: ArtRefre
             descriptions.insert(id.clone());
             continue;
         }
-        if t(g.get("steamAppId")) || t(g.get("noSteamMatch")) || t(g.get("platform")) {
+        if t(g.get("steamAppId")) || t(g.get("noSteamMatch")) || t(g.get("platform")) || s(&g, "source") == "store3n" {
             continue;
         }
         progress(app, json!({ "active": true, "label": format!("Matching {}…", s(&g, "name")), "current": done.load(Ordering::SeqCst), "total": total }));
@@ -970,11 +970,13 @@ async fn fetch_art_for(app: &AppHandle, g: &Value, item: Option<&Value>, refresh
             // From the emulator's own game database (DuckStation's: publisher, genre, release date).
             g.insert("meta".into(), m);
             g.insert("screenshots".into(), json!([]));
+        } else if g.get("source").and_then(Value::as_str) == Some("store3n") {
+            // Preserve curated Loja 3N metadata and screenshots.
         } else if !t(g.get("steamAppId")) {
             g.insert("meta".into(), json!({}));
             g.insert("screenshots".into(), json!([]));
         }
-        let ok = t(g.get("steamAppId")) || found_sg || nin.is_some() || epic_remote.is_some() || (is_epic && g.get("meta").is_some_and(has_description));
+        let ok = g.get("source").and_then(Value::as_str) == Some("store3n") || t(g.get("steamAppId")) || found_sg || nin.is_some() || epic_remote.is_some() || (is_epic && g.get("meta").is_some_and(has_description));
         g.insert("metaStatus".into(), json!(if ok { "ok" } else { "notfound" }));
     });
     true
@@ -1187,7 +1189,7 @@ pub fn remove(app: &AppHandle, id: &str) {
         let mut lib = l.library.lock().unwrap();
         let Some(list) = lib.data["games"].as_array_mut() else { return };
         let Some(pos) = list.iter().position(|g| s(g, "id") == id) else { return };
-        let manual = s(&list[pos], "source") == "manual";
+        let manual = matches!(s(&list[pos], "source"), "manual" | "store3n");
         list.remove(pos);
         // Manually added entries are removed outright; only scanned games need
         // an exclusion to prevent them from returning on the next scan.

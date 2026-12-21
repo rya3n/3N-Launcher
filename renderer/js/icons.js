@@ -259,6 +259,8 @@ P.psUser = P.user;
 P.logout = P.exit;
 P.epic = '<path d="M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v10.2c0 .6-.3 1.15-.8 1.5L12.8 21a1.5 1.5 0 0 1-1.6 0l-6.9-4.3a1.75 1.75 0 0 1-.8-1.5V5A1.5 1.5 0 0 1 5 3.5z"/><path d="M9 8h6M9 11.5h4.5M9 15h6"/>';
 P.epicBag = P.bag;
+P.store3n = '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M7.5 8.5h3.8a1.5 1.5 0 0 1 0 3H9.2m2.1 0a1.6 1.6 0 0 1 0 3.2H7.5M14.2 14.7V8.5l4 6.2V8.5"/>';
+P.store3nBag = P.bag;
 
 const joined = new Map();
 
@@ -329,6 +331,19 @@ const OWN = {
     '<defs><mask id="__ID__ebag"><rect width="64" height="64" fill="#fff"/><g transform="translate(21 26) scale(0.34375)"><path fill="#000" d="M15 9h34a4 4 0 0 1 4 4v26.8c0 1.4-.72 2.7-1.9 3.45L33.9 54.45a3.5 3.5 0 0 1-3.8 0L12.9 43.25A4.1 4.1 0 0 1 11 39.8V13a4 4 0 0 1 4-4z"/><path fill="#fff" d="M24 18.5h16v4.6H29.4v5.1h9.2v4.5h-9.2v5.3H40v4.6H24V18.5z"/></g></mask></defs>' +
       '<path d="M22.5 22v-1.2a9.5 9.5 0 0 1 19 0V22h-3.8v-1.2a5.7 5.7 0 0 0-11.4 0V22z"/>' +
       '<path mask="url(#__ID__ebag)" d="M13.8 22h36.4a2.4 2.4 0 0 1 2.38 2.15l2.2 23.8A4.4 4.4 0 0 1 50.4 52.8H13.6a4.4 4.4 0 0 1-4.38-4.85l2.2-23.8A2.4 2.4 0 0 1 13.8 22z"/>',
+  ],
+  // Loja 3N badge: solid rounded square with bold 3N cutout.
+  store3n: [
+    BOX64,
+    '<defs><mask id="__ID__s3n"><rect width="64" height="64" fill="#fff"/><g fill="#000"><path d="M16.2 23.2h11.2a2.6 2.6 0 0 1 2.6 2.6v3.1a2.3 2.3 0 0 1-1.5 2.2 2.4 2.4 0 0 1 1.8 2.3v4a2.9 2.9 0 0 1-2.9 2.9H16.2v-3.6h10.1v-3.6H19v-3.4h7.3v-2.9H16.2z"/><path d="M34.4 40.3V23.2h3.8l7.5 10.7V23.2h3.8v17.1h-3.8l-7.5-10.7v10.7z"/></g></mask></defs>' +
+      '<rect x="9" y="9" width="46" height="46" rx="11" mask="url(#__ID__s3n)"/>',
+  ],
+  // Loja 3N: same solid PS5-style shopping bag as Steam/Epic Store, with bold 3N cut out.
+  store3nBag: [
+    BOX64,
+    '<defs><mask id="__ID__s3nbag"><rect width="64" height="64" fill="#fff"/><g fill="#000"><path d="M19.2 30.8h8.6a2 2 0 0 1 2 2v2.4a1.8 1.8 0 0 1-1.2 1.7 1.9 1.9 0 0 1 1.4 1.8v3.1a2.2 2.2 0 0 1-2.2 2.2h-8.6v-2.8h7.8v-2.8h-5.6v-2.6h5.6v-2.2h-7.8z"/><path d="M33.2 44V30.8h2.9l5.8 8.3v-8.3h2.9V44h-2.9l-5.8-8.3V44z"/></g></mask></defs>' +
+      '<path d="M22.5 22v-1.2a9.5 9.5 0 0 1 19 0V22h-3.8v-1.2a5.7 5.7 0 0 0-11.4 0V22z"/>' +
+      '<path mask="url(#__ID__s3nbag)" d="M13.8 22h36.4a2.4 2.4 0 0 1 2.38 2.15l2.2 23.8A4.4 4.4 0 0 1 50.4 52.8H13.6a4.4 4.4 0 0 1-4.38-4.85l2.2-23.8A2.4 2.4 0 0 1 13.8 22z"/>',
   ],
 };
 

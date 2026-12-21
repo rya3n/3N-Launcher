@@ -211,6 +211,29 @@ fn locate(g: &Value, games: &[Value], guard: &[String]) -> Option<At> {
             launcher: None,
         });
     }
+    if g["source"] == "store3n" {
+        let d = s("installDir");
+        if d.is_empty() || !Path::new(&d).exists() {
+            return None;
+        }
+        let same = |o: &Value| std::ptr::eq(o, g) || (o["id"] == g["id"]);
+        let others: Vec<String> = games
+            .iter()
+            .filter(|o| !same(o) && o["installed"] != false)
+            .flat_map(|o| [o["installDir"].as_str().unwrap_or("").to_string(), exe_of(o)])
+            .filter(|p| !p.is_empty())
+            .collect();
+        let unsafe_ = drive_root(&d).to_lowercase() == format!("{}\\", lower(&d))
+            || guard.iter().any(|p| contains(&d, p) || lower(p) == lower(&d))
+            || others.iter().any(|p| contains(&d, p));
+        return Some(At {
+            root: Some(d),
+            drive: None,
+            deletable: !unsafe_,
+            reason: if unsafe_ { Some("unknown") } else { None },
+            launcher: None,
+        });
+    }
     if let Some(name) = launcher_name(g["source"].as_str().unwrap_or("")) {
         let d = s("installDir");
         if d.is_empty() || !Path::new(&d).exists() {

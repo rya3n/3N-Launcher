@@ -199,6 +199,7 @@ export class HubPanel {
     else if (item.type === 'library') this.buildLibrary();
     else if (item.type === 'store') this.buildStore();
     else if (item.type === 'epicstore') this.buildEpicStore();
+    else if (item.type === 'store3n') this.buildStore3n();
     else if (item.type === 'explore') this.buildExplore(animate);
     else if (item.type === 'media-empty') this.buildMediaEmpty();
     else if (item.type === 'nowplaying') this.buildNowPlaying();
@@ -385,6 +386,16 @@ export class HubPanel {
     this.main.append(
       h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t('Epic Games Store') })),
       h('div', { class: 'hub-desc', text: t('Find new games, weekly freebies and deals on Epic Games. Buying and claiming happen on Epic; games you own download from here.') })
+    );
+  }
+
+  /** The 3N Store tile: what it is; ✕ or Down opens it (views/store.js). */
+  buildStore3n() {
+    this.actionDefs = [];
+    this.cardDefs = [];
+    this.main.append(
+      h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t('3N Store') })),
+      h('div', { class: 'hub-desc', text: t('Recompiled classics and exclusive PC ports curated for 3N Launcher. Download and play directly from here.') })
     );
   }
 

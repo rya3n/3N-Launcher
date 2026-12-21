@@ -365,6 +365,7 @@ pub fn set_sleep(app: &AppHandle, on: bool) {
         crate::steamstore::trim_cache();
         crate::gamepass::trim_cache();
         crate::epicstore::trim_cache();
+        crate::store3n::trim_cache();
     }
     send(app, "app:sleep", on);
 }

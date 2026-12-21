@@ -156,6 +156,9 @@ export function specialArt(kind) {
   if (kind === 'epicstore') {
     return h('div', { class: 'tile-art special epicstore-art', html: icon('epicBag') });
   }
+  if (kind === 'store3n') {
+    return h('div', { class: 'tile-art special store3n-art', html: icon('store3nBag') });
+  }
   if (kind === 'media') {
     return h('div', { class: 'tile-art special media-art', html: icon('music') });
   }

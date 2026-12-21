@@ -1067,6 +1067,10 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                 crate::xboxinstalls::control(&app, product, &s_or_empty(&arg(&args, 1))).await?;
                 return Ok(steamdownloads::public_state(&app));
             }
+            if let Some(slug) = appid.strip_prefix("store3n:") {
+                crate::store3n::control(&app, slug, &s_or_empty(&arg(&args, 1)))?;
+                return Ok(steamdownloads::public_state(&app));
+            }
             let Some(app_name) = appid.strip_prefix("legendary:") else { return Err("That download can't be changed here.".into()) };
             crate::legendary::control(&app, app_name, &s_or_empty(&arg(&args, 1)))?;
             Ok(steamdownloads::public_state(&app))
@@ -1134,11 +1138,19 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         "epicstore:featured" => crate::epicstore::featured(&app, &s_or_empty(&arg(&args, 0))).await,
         "epicstore:search" => crate::epicstore::search(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
         "epicstore:product" => crate::epicstore::product(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1)), &s_or_empty(&arg(&args, 2))).await,
+        // Loja 3N catalog & installer (store3n.rs).
+        "store3n:shelves" => crate::store3n::shelves(&app, &s_or_empty(&arg(&args, 0))).await,
+        "store3n:featured" => crate::store3n::featured(&app, &s_or_empty(&arg(&args, 0))).await,
+        "store3n:search" => crate::store3n::search(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
+        "store3n:product" => crate::store3n::product(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1)), &s_or_empty(&arg(&args, 2))).await,
+        "store3n:installInfo" => crate::store3n::install_info(&app, &s_or_empty(&arg(&args, 0))).await,
+        "store3n:install" => crate::store3n::install(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
+        "store3n:linkLocal" => crate::store3n::link_local(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
         "cache:size" => Ok(json!(library::cache_size(&app).await)),
         "app:dataDir" => Ok(json!(l.dirs.data.to_string_lossy())),
         "app:openExternal" => {
             static ALLOWED: LazyLock<Regex> = LazyLock::new(|| {
-                Regex::new(r"^(steam://|discord://|com\.epicgames\.launcher://(store|apps)/|https://(store\.steampowered\.com|store\.epicgames\.com|www\.steamgriddb\.com|discord\.com/developers|steamcommunity\.com/dev/apikey|github\.com/nefarius/HidHide|github\.com/Alia5/VIIPER|obsproject\.com)/?)").unwrap()
+                Regex::new(r"^(steam://|discord://|com\.epicgames\.launcher://(store|apps)/|https://(store\.steampowered\.com|store\.epicgames\.com|www\.steamgriddb\.com|discord\.com/developers|steamcommunity\.com/dev/apikey|github\.com/nefarius/HidHide|github\.com/Alia5/VIIPER|github\.com/rya3n/|obsproject\.com)/?)").unwrap()
             });
             let url = s_or_empty(&arg(&args, 0));
             if url == "ms-settings:nightlight" || ALLOWED.is_match(&url) {

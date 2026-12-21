@@ -998,14 +998,16 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .tile-library .tile-inner,
 .tile-explore .tile-inner,
 .tile-store .tile-inner,
-.tile-epicstore .tile-inner {
+.tile-epicstore .tile-inner,
+.tile-store3n .tile-inner {
   background: rgba(8, 9, 12, 0.62);
 }
 
 .library-art,
 .explore-art,
 .store-art,
-.epicstore-art {
+.epicstore-art,
+.store3n-art {
   background: transparent;
   color: #dedddc;
 }
@@ -1013,7 +1015,8 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .tile-art.library-art svg,
 .tile-art.explore-art svg,
 .tile-art.store-art svg,
-.tile-art.epicstore-art svg {
+.tile-art.epicstore-art svg,
+.tile-art.store3n-art svg {
   width: 54.5%;
   height: 54.5%;
 }

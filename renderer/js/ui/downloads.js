@@ -22,6 +22,7 @@ const STORE_META = {
   steam: { icon: 'steam', label: 'Steam', downloadingKey: 'Downloading from Steam', downloadOnKey: 'Download on Steam', fromKey: 'Download from Steam' },
   epic: { icon: 'epic', label: 'Epic Games', downloadingKey: 'Downloading from Epic Games', downloadOnKey: 'Download on Epic Games', fromKey: 'Download from Epic Games' },
   xbox: { icon: 'download', label: 'Xbox', downloadingKey: 'Downloading from Xbox', downloadOnKey: 'Download on Xbox', fromKey: 'Download from Xbox' },
+  store3n: { icon: 'store3n', label: '3N Store', downloadingKey: 'Downloading from 3N Store', downloadOnKey: 'Download on 3N Store', fromKey: 'Download from 3N Store' },
 };
 
 const normTitle = (s) => String(s || '').toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -41,7 +42,7 @@ export function storeBadgeHtml(source) {
  */
 export function ownedCopiesOf(game) {
   if (!game) return [];
-  const allowed = new Set(['steam', 'epic', 'xbox']);
+  const allowed = new Set(['steam', 'epic', 'xbox', 'store3n']);
   const title = normTitle(game.name);
   const appid = game.steamAppId ? String(game.steamAppId) : '';
   const bySource = new Map();
@@ -217,6 +218,80 @@ export async function startXboxProductInstall(productId, name) {
       icon: 'info',
       kind: 'downloads',
     });
+  }
+}
+
+/** Download a game from Loja 3N: choose drive, then download and register automatically. */
+export async function startStore3nInstall(item) {
+  const slug = String((item && item.slug) || String((item && item.appid) || '').replace(/^store3n:/i, '')).trim();
+  if (!slug) return;
+  sfx.select();
+  const name = (item && item.name) || slug;
+  const cover = item && item.art && (item.art.capsule || item.art.header || item.art.hero);
+  const pseudoGame = { id: `store3n-${slug}`, name, source: 'store3n', _remoteCover: cover || null };
+  let info = null;
+  try {
+    info = await api.store3nInstallInfo(slug);
+  } catch (err) {
+    sfx.error();
+    pushNotification({
+      error: true,
+      title: t("Can't download {name}", { name }),
+      body: String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
+      icon: 'info',
+      kind: 'downloads',
+    });
+    return;
+  }
+  let target = '';
+  if (info && info.libraries && info.libraries.length) {
+    target = await installDialog(pseudoGame, info);
+    if (!target) return;
+  } else {
+    sfx.error();
+    pushNotification({ error: true, title: t("Can't download {name}", { name }), body: t('No drives found'), icon: 'info', kind: 'downloads' });
+    return;
+  }
+  try {
+    await api.store3nInstall(slug, target);
+    pushNotification({ title: 'Download started', body: name, icon: 'download', kind: 'downloads', gameId: pseudoGame.id, silent: true });
+  } catch (err) {
+    sfx.error();
+    pushNotification({
+      error: true,
+      title: t("Can't download {name}", { name }),
+      body: String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
+      icon: 'info',
+      kind: 'downloads',
+    });
+  }
+}
+
+/** Link an already-downloaded local executable to a Loja 3N catalog entry. */
+export async function linkStore3nLocal(item) {
+  const slug = String((item && item.slug) || String((item && item.appid) || '').replace(/^store3n:/i, '')).trim();
+  if (!slug) return null;
+  const name = (item && item.name) || slug;
+  const { browseFiles } = await import('./filebrowser.js');
+  const picked = await browseFiles({
+    title: 'Select Game Executable',
+    mode: 'file',
+    exts: ['exe', 'bat', 'cmd', 'lnk'],
+    key: 'store3n-exe',
+  });
+  if (!picked || typeof picked !== 'string') return null;
+  try {
+    return await api.store3nLinkLocal(slug, picked);
+  } catch (err) {
+    sfx.error();
+    pushNotification({
+      error: true,
+      title: t("Can't download {name}", { name }),
+      body: String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
+      icon: 'info',
+      kind: 'library',
+    });
+    return null;
   }
 }
 
@@ -458,7 +533,7 @@ function installDialog(game, info, { extraNote = '' } = {}) {
         h(
           'div',
           { class: 'id-head' },
-          h('div', { class: 'id-cover' }, tileArt(game)),
+          h('div', { class: 'id-cover' }, game && game._remoteCover && !game.art ? h('div', { class: 'tile-art cover' }, h('img', { class: 'ta-img', src: game._remoteCover, alt: '' })) : tileArt(game)),
           h(
             'div',
             { class: 'id-title' },

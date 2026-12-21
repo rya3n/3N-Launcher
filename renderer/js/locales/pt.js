@@ -1758,4 +1758,17 @@ export default {
   "Choose Store": "Escolher loja",
   "You own this game on more than one store. Choose where to download:": "Você tem este jogo em mais de uma loja. Escolha onde deseja baixar:",
   "Already installed on {store}.": "Este jogo já está instalado em: {store}.",
+  // Loja 3N
+  "3N Store": "Loja 3N",
+  "Download on 3N Store": "Baixar na Loja 3N",
+  "Downloading from 3N Store": "Baixando da Loja 3N",
+  "Download from 3N Store": "Baixar da Loja 3N",
+  "Download started": "Download iniciado",
+  "Super Nintendo (Recompiled)": "Super Nintendo (Recompilados)",
+  "Link Local Executable…": "Vincular executável local…",
+  "Select Game Executable": "Selecionar executável do jogo",
+  "View on GitHub": "Ver no GitHub",
+  "Search 3N Store, Steam & Epic": "Buscar na Loja 3N, Steam e Epic",
+  "Can’t reach the 3N Store: {e}": "Não foi possível acessar a Loja 3N: {e}",
+  "Recompiled classics and exclusive PC ports curated for 3N Launcher. Download and play directly from here.": "Clássicos recompilados e ports exclusivos para PC curados para o 3N Launcher. Baixe e jogue diretamente por aqui.",
 };

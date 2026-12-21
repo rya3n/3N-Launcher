@@ -173,6 +173,13 @@
     epicstoreFeatured: 'epicstore:featured',
     epicstoreSearch: 'epicstore:search',
     epicstoreProduct: 'epicstore:product',
+    store3nShelves: 'store3n:shelves',
+    store3nFeatured: 'store3n:featured',
+    store3nSearch: 'store3n:search',
+    store3nProduct: 'store3n:product',
+    store3nInstallInfo: 'store3n:installInfo',
+    store3nInstall: 'store3n:install',
+    store3nLinkLocal: 'store3n:linkLocal',
 
     updateState: 'update:state',
     updateCheck: 'update:check',

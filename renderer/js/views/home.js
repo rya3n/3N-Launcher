@@ -25,7 +25,7 @@ import { addGameFolder } from '../ui/filebrowser.js';
 import { themeFocus } from '../thememusic.js';
 import { exploreBackground } from '../ps5media.js';
 import { designArt, designBannerOn } from '../appearance.js';
-import { storeFeatured, epicStoreFeatured, heroOf } from './store.js';
+import { storeFeatured, epicStoreFeatured, store3nFeatured, heroOf } from './store.js';
 
 // The PS5's game row (NPXS40002, its "strand"): tiles 106 px, the focused one
 // scaled 1.585 to 168 px; 8 px between two tiles (itemMargin), and 16.8 px
@@ -246,6 +246,8 @@ export class HomeView {
       if ((state.info.steam || state.games.some((g) => g.source === 'steam')) && s.homeStore !== false) items.push({ type: 'store', key: 'store' });
       // The Epic Games Store next to Steam Store (when Epic is configured or has games).
       if ((state.info.epic || state.games.some((g) => g.source === 'epic')) && s.homeStore !== false) items.push({ type: 'epicstore', key: 'epicstore' });
+      // Loja 3N: curated recompiled classics and exclusive PC ports.
+      if (s.homeStore !== false) items.push({ type: 'store3n', key: 'store3n' });
       if (!state.games.length) items.push({ type: 'add', key: 'add' });
       for (const g of list) items.push({ type: 'game', key: `g:${g.id}`, game: g });
     } else {
@@ -332,7 +334,7 @@ export class HomeView {
         const inner = h('div', { class: 'tile-inner' }, art);
         el = h('div', { class: `tile tile-${it.type} fx` }, inner);
         if (it.game && isRunning(it.game)) el.append(h('div', { class: 'tile-running' }));
-        if (it.game && (it.game.steamAppId || it.game.source === 'epic')) el.append(tileDownload(it.game));
+        if (it.game && (it.game.steamAppId || it.game.source === 'epic' || it.game.source === 'store3n')) el.append(tileDownload(it.game));
         el._sig = sig;
         el.addEventListener('mouseenter', () => {
           if (mouseActive() && el._index === this.sel) this.focusZone('carousel', null, true);
@@ -428,7 +430,7 @@ export class HomeView {
           ? it.game.name
           : it.type === 'nowplaying'
             ? appName(sys.media && sys.media.app)
-            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', epicstore: 'Epic Games Store', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
+            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', epicstore: 'Epic Games Store', store3n: '3N Store', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
     }
     // The title children are new on every selection, so their animation
     // restarts without flushing the entire carousel's pending layout.
@@ -469,6 +471,15 @@ export class HomeView {
     if (it && it.type === 'epicstore') {
       heroBg.set(null, { dir });
       epicStoreFeatured().then((list) => {
+        const url = heroOf(list[0]);
+        if (url && this.active && this.items[this.sel] === it) heroBg.set(url, { dir });
+      });
+      return;
+    }
+    // Loja 3N: its first featured game's art.
+    if (it && it.type === 'store3n') {
+      heroBg.set(null, { dir });
+      store3nFeatured().then((list) => {
         const url = heroOf(list[0]);
         if (url && this.active && this.items[this.sel] === it) heroBg.set(url, { dir });
       });
@@ -607,7 +618,7 @@ export class HomeView {
    */
   syncHubDeep(z) {
     const it = this.items[this.sel];
-    const want = (z === 'actions' || z === 'cards') && !!it && it.type !== 'explore' && it.type !== 'library' && it.type !== 'store' && it.type !== 'epicstore';
+    const want = (z === 'actions' || z === 'cards') && !!it && it.type !== 'explore' && it.type !== 'library' && it.type !== 'store' && it.type !== 'epicstore' && it.type !== 'store3n';
     const was = this.el.classList.contains('hub-deep');
     if (want === was) return;
     const [ghTile, ghName] = this.gameHead.children;
@@ -748,6 +759,9 @@ export class HomeView {
     } else if (it.type === 'epicstore') {
       sfx.select();
       this.router.open('store', { tab: 'epic' });
+    } else if (it.type === 'store3n') {
+      sfx.select();
+      this.router.open('store', { tab: '3n' });
     } else if (it.type === 'media-empty') {
       sfx.select();
       this.router.open('library', { tab: 'media' });
@@ -858,6 +872,7 @@ export class HomeView {
         else if (this.items[this.sel]?.type === 'library') this.enterLibrary('down');
         else if (this.items[this.sel]?.type === 'store') this.activateTile();
         else if (this.items[this.sel]?.type === 'epicstore') this.activateTile();
+        else if (this.items[this.sel]?.type === 'store3n') this.activateTile();
         else this.focusZone('actions', 0);
         break;
       case 'confirm':

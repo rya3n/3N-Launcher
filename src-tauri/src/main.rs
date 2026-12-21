@@ -38,6 +38,7 @@ mod steam_profile;
 mod steamstore;
 mod storage;
 mod store;
+mod store3n;
 mod system;
 mod thememusic;
 mod updater;

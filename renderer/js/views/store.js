@@ -33,7 +33,7 @@ import { optionsMenu, filterPanel, infoDialog, screenshotViewer } from '../ui/di
 import { createOSK } from '../ui/osk.js';
 import { renderHints } from '../ui/glyphs.js';
 import { launchGame } from '../ui/gameactions.js';
-import { startInstall, startXboxProductInstall, downloadButtonMeta } from '../ui/downloads.js';
+import { ACTIVE, startInstall, startXboxProductInstall, startStore3nInstall, linkStore3nLocal, downloadButtonMeta } from '../ui/downloads.js';
 import { t, language } from '../i18n.js';
 
 /* ------------------------------------------------------------------ */
@@ -104,6 +104,11 @@ export function ownedGame(appid, item = null) {
       }) || null
     );
   }
+  if ((item && item.source === 'store3n') || id.startsWith('store3n:')) {
+    const slug = String((item && item.slug) || id.replace(/^store3n:/i, '')).trim().toLowerCase();
+    if (!slug) return null;
+    return state.games.find((g) => g.source === 'store3n' && (String(g.store3nSlug || '').toLowerCase() === slug || g.id === `store3n-${slug}`)) || null;
+  }
   return state.games.find((g) => g.source === 'steam' && String(g.steamAppId) === id) || null;
 }
 
@@ -135,6 +140,21 @@ export function epicStoreFeatured() {
       });
   }
   return epicFeaturedCache;
+}
+
+/** A featured game for Home's 3N Store tile (its art and name), once loaded. */
+let store3nFeaturedCache = null;
+export function store3nFeatured() {
+  if (!store3nFeaturedCache) {
+    store3nFeaturedCache = api
+      .store3nFeatured(lang())
+      .then((r) => (r && r.items) || [])
+      .catch(() => {
+        store3nFeaturedCache = null;
+        return [];
+      });
+  }
+  return store3nFeaturedCache;
 }
 
 export function heroOf(item) {
@@ -363,7 +383,7 @@ class StrandsPage {
         if (this.view.active && this.view.page === this && this.strands[this.r] === strand) this.focus(this.r, null, true);
         if (this.featured && strand === this.strands[0]) this.showPromo(strand.item);
       })
-      .catch((e) => strand.failed(t(this.storeName === 'Epic Games Store' ? 'Can’t reach the Epic Games Store: {e}' : 'Can’t reach the Steam Store: {e}', { e: errText(e) })));
+      .catch((e) => strand.failed(t(this.storeName === '3N Store' ? 'Can’t reach the 3N Store: {e}' : this.storeName === 'Epic Games Store' ? 'Can’t reach the Epic Games Store: {e}' : 'Can’t reach the Steam Store: {e}', { e: errText(e) })));
   }
 
   get item() {
@@ -663,6 +683,7 @@ const TABS = [
   { key: 'deals', label: 'Deals' },
   { key: 'gamepass', label: 'Game Pass' },
   { key: 'epic', label: 'Epic Games' },
+  { key: '3n', label: '3N Store' },
   { key: 'browse', label: 'Browse' },
 ];
 
@@ -812,6 +833,13 @@ export class StoreView {
         const s = page.add(new Strand({ title: t(title), kind, cls }));
         page.fill(s, shelvesP.then((r) => ({ items: (r && r[field]) || [] })), { hideEmpty: idx > 0 });
       });
+    } else if (key === '3n') {
+      page = new StrandsPage(this, { featured: true, storeName: '3N Store' });
+      const shelvesP = api.store3nShelves(lang());
+      const feat = page.add(new Strand({ title: t('Featured'), kind: 'wide', cls: 'featured' }));
+      const snes = page.add(new Strand({ title: t('Super Nintendo (Recompiled)'), kind: 'tall' }));
+      page.fill(feat, shelvesP.then((r) => ({ items: (r && r.featured) || [] })));
+      page.fill(snes, shelvesP.then((r) => ({ items: (r && r.snes) || [] })), { hideEmpty: true });
     } else if (key === 'deals') {
       page = new GridPage(this, {
         load: (start, count) => query({ start, count, sort: SORT.topSellers, filters: { released_only: true, type_filters: games, price_filters: { min_discount_percent: 1 } } }),
@@ -848,8 +876,9 @@ export class StoreView {
     this.tabEls.forEach((el, i) => el.classList.toggle('active', TABS[i].key === key));
     if (this.headerBadge && this.headerTitle) {
       const isEpic = key === 'epic';
-      this.headerBadge.innerHTML = icon(isEpic ? 'epicBag' : 'bag');
-      this.headerTitle.textContent = t(isEpic ? 'Epic Games Store' : 'Steam Store');
+      const is3n = key === '3n';
+      this.headerBadge.innerHTML = icon(is3n ? 'store3nBag' : isEpic ? 'epicBag' : 'bag');
+      this.headerTitle.textContent = t(is3n ? '3N Store' : isEpic ? 'Epic Games Store' : 'Steam Store');
     }
     const page = this.makePage(key);
     this.body.replaceChildren(page.el);
@@ -972,7 +1001,7 @@ export class StoreView {
 
   openSearch() {
     sfx.select();
-    openStoreSearch(this.router, { prefer: this.tab === 'epic' ? 'epic' : this.tab === 'gamepass' ? 'gamepass' : 'steam', preferGamepass: this.tab === 'gamepass' });
+    openStoreSearch(this.router, { prefer: this.tab === '3n' ? '3n' : this.tab === 'epic' ? 'epic' : this.tab === 'gamepass' ? 'gamepass' : 'steam', preferGamepass: this.tab === 'gamepass' });
   }
 
   handle(action) {
@@ -1047,6 +1076,20 @@ export class StoreView {
 export function storeItemOptions(item, anchor) {
   const g = ownedGame(item.appid, item);
   const dlMeta = g && !isInstalled(g) ? downloadButtonMeta(g) : null;
+  if (item.source === 'store3n') {
+    const repoUrl = item.repoUrl && String(item.repoUrl).startsWith('https://github.com/rya3n/') ? item.repoUrl : '';
+    return optionsMenu({
+      title: item.name,
+      anchor,
+      wide: true,
+      items: [
+        g && isInstalled(g) ? { label: 'Play', icon: 'play', run: () => launchGame(g, { from: anchor }) } : null,
+        !(g && isInstalled(g)) ? { label: 'Download on 3N Store', icon: 'store3n', run: () => startStore3nInstall(item) } : null,
+        { label: 'Link Local Executable…', icon: 'folder', run: () => linkStore3nLocal(item) },
+        repoUrl ? { label: 'View on GitHub', icon: 'external', run: () => api.openExternal(repoUrl) } : null,
+      ].filter(Boolean),
+    });
+  }
   if (item.source === 'xbox') {
     const pid = item.productId || String(item.appid || '').replace(/^xbox:/i, '');
     return optionsMenu({
@@ -1136,24 +1179,28 @@ export class StoreAppView {
     this.item = item || null;
     this.isXbox = (item && item.source === 'xbox') || this.appid.startsWith('xbox:');
     this.isEpic = (item && item.source === 'epic') || this.appid.startsWith('epicstore:');
+    this.is3n = (item && item.source === 'store3n') || this.appid.startsWith('store3n:');
     this.productId = this.isXbox ? ((item && item.productId) || this.appid.replace(/^xbox:/i, '')).toUpperCase() : '';
     this.epicSlug = this.isEpic ? cleanEpicSlug(item && item.slug) : '';
+    this.store3nSlug = this.is3n ? String((item && item.slug) || this.appid.replace(/^store3n:/i, '')).trim().toLowerCase() : '';
     this.details = null;
     this.r = 0;
     this.render();
     const my = (this.gen = (this.gen || 0) + 1);
     try {
-      const d = this.isXbox
-        ? await api.gamepassProduct(this.productId, lang())
-        : this.isEpic
-          ? await api.epicstoreProduct(this.epicSlug, this.appid, lang())
-          : await api.storeApp(this.appid, lang());
+      const d = this.is3n
+        ? await api.store3nProduct(this.store3nSlug, this.appid, lang())
+        : this.isXbox
+          ? await api.gamepassProduct(this.productId, lang())
+          : this.isEpic
+            ? await api.epicstoreProduct(this.epicSlug, this.appid, lang())
+            : await api.storeApp(this.appid, lang());
       if (my !== this.gen || !this.active) return;
       this.details = d;
       if (d.item) this.item = d.item;
-      if (!this.item) this.item = { appid: this.appid, productId: this.productId, slug: this.epicSlug, source: this.isXbox ? 'xbox' : this.isEpic ? 'epic' : 'steam', name: d.name || '', art: {}, price: null };
+      if (!this.item) this.item = { appid: this.appid, productId: this.productId, slug: this.is3n ? this.store3nSlug : this.epicSlug, source: this.is3n ? 'store3n' : this.isXbox ? 'xbox' : this.isEpic ? 'epic' : 'steam', name: d.name || '', art: {}, price: null };
       this.render();
-      if (!this.isXbox && !this.isEpic && Array.isArray(d.dlc) && d.dlc.length) {
+      if (!this.is3n && !this.isXbox && !this.isEpic && Array.isArray(d.dlc) && d.dlc.length) {
         const r = await api.storeItems(d.dlc.slice(0, 24).map(String), lang()).catch(() => null);
         if (my !== this.gen || !this.active || !r || !r.items || !r.items.length) return;
         this.dlc = r.items;
@@ -1174,6 +1221,11 @@ export class StoreAppView {
     if (g) {
       const dlMeta = downloadButtonMeta(g);
       return { label: dlMeta.label, icon: dlMeta.icon, withIcon: true, run: () => startInstall(g) };
+    }
+    if (this.is3n) {
+      const dl = (state.downloads.items || []).find((d) => d.appid === `store3n:${this.store3nSlug}` && ACTIVE.has(d.status));
+      if (dl) return { label: 'View Download', icon: 'download', withIcon: true, run: () => this.router.open('downloads') };
+      return { label: 'Download on 3N Store', icon: 'store3n', withIcon: true, run: () => startStore3nInstall(it || { appid: this.appid, slug: this.store3nSlug, name: '' }) };
     }
     if (this.isXbox) {
       const soon = (it && it.comingSoon) || (this.details && this.details.comingSoon);
@@ -1262,7 +1314,7 @@ export class StoreAppView {
       h('div', { class: 'sa-price', html: priceHtml(it) }),
       h('div', { class: 'sa-actions' }, ...btns),
       it.short || d.short ? h('div', { class: 'sa-short', text: it.short || d.short }) : null,
-      this.error ? h('div', { class: 'sa-error', text: t(this.isEpic ? 'Can’t reach the Epic Games Store: {e}' : 'Can’t reach the Steam Store: {e}', { e: this.error }) }) : null
+      this.error ? h('div', { class: 'sa-error', text: t(this.is3n ? 'Can’t reach the 3N Store: {e}' : this.isEpic ? 'Can’t reach the Epic Games Store: {e}' : 'Can’t reach the Steam Store: {e}', { e: this.error }) }) : null
     );
   }
 
@@ -1415,11 +1467,19 @@ export class StoreAppView {
       anchor,
       wide: true,
       items: [
-        this.isXbox
-          ? { label: 'Open in the Xbox App', icon: 'download', run: () => api.downloadsOpenXbox(this.productId) }
-          : this.isEpic
-            ? { label: 'View in Epic Games', icon: 'epic', run: () => this.toEpic() }
-            : { label: 'View in Steam', icon: 'steam', run: () => api.openExternal(`steam://store/${this.appid}`) },
+        this.is3n
+          ? { label: 'Link Local Executable…', icon: 'folder', run: () => linkStore3nLocal(it || { appid: this.appid, slug: this.store3nSlug, name: '' }) }
+          : null,
+        this.is3n && ((this.details && this.details.repoUrl) || (it && it.repoUrl))
+          ? { label: 'View on GitHub', icon: 'external', run: () => api.openExternal((this.details && this.details.repoUrl) || it.repoUrl) }
+          : null,
+        this.is3n
+          ? null
+          : this.isXbox
+            ? { label: 'Open in the Xbox App', icon: 'download', run: () => api.downloadsOpenXbox(this.productId) }
+            : this.isEpic
+              ? { label: 'View in Epic Games', icon: 'epic', run: () => this.toEpic() }
+              : { label: 'View in Steam', icon: 'steam', run: () => api.openExternal(`steam://store/${this.appid}`) },
         g ? { label: 'Game Hub', icon: 'library', run: () => this.router.open('hub', { id: g.id }) } : null,
       ].filter(Boolean),
     });
@@ -1496,7 +1556,7 @@ export function openStoreSearch(router, { prefer = 'steam', preferGamepass = fal
   let zone = 'osk';
   let results = [];
   let gen = 0;
-  const placeholder = mode === 'epic' ? 'Search Epic Games, Steam & Game Pass' : mode === 'gamepass' ? 'Search Game Pass & Steam' : 'Search the Store';
+  const placeholder = mode === '3n' ? 'Search 3N Store, Steam & Epic' : mode === 'epic' ? 'Search Epic Games, Steam & Game Pass' : mode === 'gamepass' ? 'Search Game Pass & Steam' : 'Search the Store';
   const input = h('input', { class: 'search-input', placeholder: t(placeholder), spellcheck: 'false' });
   const resultsRow = h('div', { class: 'search-results st-results' });
   const label = h('div', { class: 'search-label' });
@@ -1528,18 +1588,21 @@ export function openStoreSearch(router, { prefer = 'steam', preferGamepass = fal
     timer = setTimeout(async () => {
       const my = ++gen;
       try {
-        const [steamRes, epicRes, gpRes] = await Promise.allSettled([api.storeSearch(q, lang()), api.epicstoreSearch(q, lang()), api.gamepassSearch(q, lang())]);
+        const [s3nRes, steamRes, epicRes, gpRes] = await Promise.allSettled([api.store3nSearch(q, lang()), api.storeSearch(q, lang()), api.epicstoreSearch(q, lang()), api.gamepassSearch(q, lang())]);
         if (my !== gen) return;
+        const s3nItems = s3nRes.status === 'fulfilled' && s3nRes.value && s3nRes.value.items ? s3nRes.value.items : [];
         const steamItems = steamRes.status === 'fulfilled' && steamRes.value && steamRes.value.items ? steamRes.value.items : [];
         const epicItems = epicRes.status === 'fulfilled' && epicRes.value && epicRes.value.items ? epicRes.value.items : [];
         const gpItems = gpRes.status === 'fulfilled' && gpRes.value && gpRes.value.items ? gpRes.value.items : [];
-        if (steamRes.status === 'rejected' && epicRes.status === 'rejected' && gpRes.status === 'rejected') throw steamRes.reason;
+        if (s3nRes.status === 'rejected' && steamRes.status === 'rejected' && epicRes.status === 'rejected' && gpRes.status === 'rejected') throw steamRes.reason;
         results =
-          mode === 'epic'
-            ? [...epicItems, ...steamItems, ...gpItems]
-            : mode === 'gamepass'
-              ? [...gpItems, ...steamItems, ...epicItems]
-              : [...steamItems, ...epicItems, ...gpItems];
+          mode === '3n'
+            ? [...s3nItems, ...steamItems, ...epicItems, ...gpItems]
+            : mode === 'epic'
+              ? [...epicItems, ...s3nItems, ...steamItems, ...gpItems]
+              : mode === 'gamepass'
+                ? [...gpItems, ...s3nItems, ...steamItems, ...epicItems]
+                : [...s3nItems, ...steamItems, ...epicItems, ...gpItems];
         label.textContent = results.length ? t(results.length === 1 ? '1 result' : '{n} results', { n: results.length }) : t('No results for “{q}”', { q });
       } catch (e) {
         if (my !== gen) return;

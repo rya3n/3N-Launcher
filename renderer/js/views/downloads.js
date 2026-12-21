@@ -205,7 +205,7 @@ export class DownloadsView {
       if (d.name !== lastGame) frag.push(h('div', { class: 'dl-group', text: d.name }));
       lastGame = d.name;
       const g = d.gameId ? findGame(d.gameId) : null;
-      const src = d.xbox ? 'xbox' : (d.legendary || d.source === 'epic') ? 'epic' : (g && g.source) || d.source || 'steam';
+      const src = d.xbox ? 'xbox' : (d.store3n || d.source === 'store3n') ? 'store3n' : (d.legendary || d.source === 'epic') ? 'epic' : (g && g.source) || d.source || 'steam';
       const cover = g ? h('div', { class: 'dl-cover' }, tileArt(g)) : h('div', { class: 'dl-cover empty', html: icon('download') });
       const row = h(
         'button',
@@ -314,7 +314,7 @@ export class DownloadsView {
         // Running through Legendary (src-tauri/src/legendary.rs) or the Microsoft Store's
         // install service (xboxinstalls.rs): the launcher's own to pause or cancel.
         (d.legendary || d.xbox) && (d.status === 'downloading' || d.status === 'queued') ? { label: 'Pause', icon: 'pause', run: () => api.downloadsControl(d.appid, 'pause') } : null,
-        (d.legendary || d.xbox) && d.status !== 'available'
+        (d.legendary || d.xbox || d.store3n) && d.status !== 'available'
           ? {
               label: d.install ? 'Cancel Download' : 'Cancel Update',
               icon: 'close',
@@ -328,7 +328,7 @@ export class DownloadsView {
         g ? { label: 'Go to Game', icon: 'gamepad', run: () => this.router.open('hub', { id: g.id }) } : null,
         d.xbox
           ? { label: 'Open in the Xbox App', icon: 'external', run: () => api.downloadsOpenXbox(d.appid) }
-          : d.legendary
+          : d.legendary || d.store3n
           ? null
           : d.source === 'epic'
             ? { label: 'Open Epic Games Launcher', icon: 'external', run: () => api.downloadsOpenEpic() }

@@ -873,7 +873,9 @@ pub fn public_state(app: &AppHandle) -> Value {
     list.extend(crate::legendary::items(app));
     // And Xbox games in the Microsoft Store's install queue (xboxinstalls.rs).
     list.extend(crate::xboxinstalls::items(app));
-    json!({ "available": steam_path(app).is_some() || crate::epicdownloads::available() || crate::legendary::account(app).is_some() || crate::xboxinstalls::any(app), "steamRunning": steam_running(app), "items": list })
+    // And Loja 3N downloads (store3n.rs).
+    list.extend(crate::store3n::download_items());
+    json!({ "available": steam_path(app).is_some() || crate::epicdownloads::available() || crate::legendary::account(app).is_some() || crate::xboxinstalls::any(app) || crate::store3n::any_active(), "steamRunning": steam_running(app), "items": list })
 }
 
 fn publish(app: &AppHandle, now: bool) {
