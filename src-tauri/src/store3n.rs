@@ -32,9 +32,10 @@ pub struct CatalogEntry {
     pub shelf: &'static str,
     pub platform: &'static str,
     pub featured: bool,
-    pub developer: &'static str,
+    pub developers: &'static [&'static str],
     pub publisher: &'static str,
-    pub released: &'static str,
+    pub released_pt: &'static str,
+    pub released_en: &'static str,
     pub released_ms: i64,
     pub sgdb_query: &'static str,
     pub download_url: &'static str,
@@ -50,8 +51,14 @@ pub struct CatalogEntry {
     pub short_en: &'static str,
     pub about_pt: &'static str,
     pub about_en: &'static str,
+    pub features_pt: &'static str,
+    pub features_en: &'static str,
+    pub legal_pt: &'static str,
+    pub legal_en: &'static str,
     pub minimum_pt: &'static str,
     pub minimum_en: &'static str,
+    pub recommended_pt: &'static str,
+    pub recommended_en: &'static str,
     pub languages_pt: &'static str,
     pub languages_en: &'static str,
     pub controller: &'static str,
@@ -63,20 +70,28 @@ pub struct CatalogEntry {
 
 const DKC_SCREENSHOTS: &[(&str, &str)] = &[
     (
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/mapa-dos-mundos.webp",
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/mapa-dos-mundos.webp",
+        "https://mario.wiki.gallery/images/8/83/Jungle_Hijinxs_SNES.png",
+        "https://mario.wiki.gallery/images/8/83/Jungle_Hijinxs_SNES.png",
     ),
     (
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/cabana-de-salvamento.webp",
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/cabana-de-salvamento.webp",
+        "https://mario.wiki.gallery/images/5/5d/Mine_Cart_Carnage_SNES.png",
+        "https://mario.wiki.gallery/images/5/5d/Mine_Cart_Carnage_SNES.png",
     ),
     (
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
+        "https://mario.wiki.gallery/images/4/4c/Coral_Capers_SNES.png",
+        "https://mario.wiki.gallery/images/4/4c/Coral_Capers_SNES.png",
     ),
     (
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/traduzido-pt-br.gif",
-        "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/traduzido-pt-br.gif",
+        "https://mario.wiki.gallery/images/6/65/Snow_Barrel_Blast_5.png",
+        "https://mario.wiki.gallery/images/6/65/Snow_Barrel_Blast_5.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/b/b1/KRoolFight-SNES.png",
+        "https://mario.wiki.gallery/images/b/b1/KRoolFight-SNES.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/6/65/DKCMap.png",
+        "https://mario.wiki.gallery/images/6/65/DKCMap.png",
     ),
 ];
 
@@ -86,10 +101,11 @@ pub const CATALOG: &[CatalogEntry] = &[CatalogEntry {
     shelf: "snes",
     platform: "snes",
     featured: true,
-    developer: "rya3n · DKC1Recomp",
+    developers: &["Rare", "rya3n (Port PC · DKC1Recomp)"],
     publisher: "Loja 3N",
-    released: "2026-12-19",
-    released_ms: 1797638400000,
+    released_pt: "21 de nov. de 1994 (PC: 2026)",
+    released_en: "Nov 21, 1994 (PC: 2026)",
+    released_ms: 785376000000,
     sgdb_query: "Donkey Kong Country",
     download_url: "https://github.com/rya3n/donkey-kong-country-pc/releases/download/v0.1.0-beta.2/Donkey.Kong.Country.exe",
     repo_url: "https://github.com/rya3n/donkey-kong-country-pc",
@@ -98,16 +114,22 @@ pub const CATALOG: &[CatalogEntry] = &[CatalogEntry {
     exe_name: "Donkey Kong Country.exe",
     download_size: 5_122_560,
     disk_size: 5_122_560,
-    genres_pt: "Plataforma, Aventura, Clássico SNES",
-    genres_en: "Platformer, Adventure, SNES Classic",
-    short_pt: "Port nativo recompilado para Windows, traduzido para PT-BR com 217 diálogos, áudio ajustado e suporte a controles de PS4 e Xbox.",
-    short_en: "Native recompiled Windows port translated into Brazilian Portuguese with 217 dialogues, tuned audio, and DualShock 4 / Xbox controller support.",
-    about_pt: "# Port nativo para Windows (v0.1.0-beta.2)\nVersão recompilada de Donkey Kong Country (Super Nintendo · USA v1.1 Rev 1), compilada em executável portátil para Windows x64 a partir do trabalho público do DKC1Recomp.\nA campanha principal foi validada até os créditos e retorno ao título, com áudio, salvamento na Candy e controles de PS4/Xbox aprovados.\n\n# Tradução PT-BR\n217 diálogos localizados em português do Brasil: 8 da Candy, 13 do Funky e 196 do Cranky (incluindo 27 dicas de fases), além dos créditos, elenco e sinalização gráfica.\n\n# Controles e atalhos\nTeclado: Setas para mover, Z para pular, X para correr/rolar, C para trocar personagem e Enter para pausar.\nDualShock 4 / XInput: Direcional ou analógico esquerdo para mover, ✕ para pular, □ para correr, ○ para trocar e Options para pausar.\nAtalhos: F6 alterna entre preencher e 4:3, F11 alterna tela cheia e Esc fecha o jogo.\n\n# Importante\nEste download contém apenas o executável portátil do port. Para jogar, você precisa fornecer sua própria cópia da ROM USA v1.1 (Rev 1) sem cabeçalho na pasta do jogo.",
-    about_en: "# Native Windows Port (v0.1.0-beta.2)\nRecompiled PC port of Donkey Kong Country (Super Nintendo · USA v1.1 Rev 1), built as a portable Windows x64 executable on top of the public DKC1Recomp project.\nThe full main campaign has been validated through the credits and return to the title screen, with audio, Candy saving, and PS4/Xbox controllers verified.\n\n# Brazilian Portuguese Translation\n217 localized dialogues in PT-BR: 8 from Candy, 13 from Funky, and 196 from Cranky (including 27 stage hints), plus credits, cast intro, and graphic signage.\n\n# Controls and Shortcuts\nKeyboard: Arrow keys to move, Z to jump, X to run/roll, C to swap Kong, Enter to pause.\nDualShock 4 / XInput: D-pad or left stick to move, Cross to jump, Square to run, Circle to swap, Options to pause.\nShortcuts: F6 toggles stretch / 4:3, F11 toggles fullscreen, Esc exits.\n\n# Note\nThis download provides only the portable port executable. You must supply your own headerless USA v1.1 (Rev 1) ROM inside the game folder to play.",
-    minimum_pt: "Sistema: Windows 10/11 (64 bits)\nArmazenamento: ~6 MB livres\nExtra: Cópia própria da ROM Donkey Kong Country (USA) (Rev 1).sfc sem cabeçalho\nControles: Teclado, XInput (Xbox) ou DualShock 4",
-    minimum_en: "OS: Windows 10/11 (64-bit)\nStorage: ~6 MB free\nExtra: Your own headerless Donkey Kong Country (USA) (Rev 1).sfc ROM\nInput: Keyboard, XInput (Xbox), or DualShock 4",
-    languages_pt: "Português (Brasil)",
-    languages_en: "Portuguese (Brazil)",
+    genres_pt: "Plataforma, Aventura, Ação",
+    genres_en: "Platformer, Adventure, Action",
+    short_pt: "King K. Rool e os Kremlings roubaram o estoque de bananas da Ilha Donkey Kong! Encare selvas, minas, recifes e geleiras com Donkey e Diddy Kong nesta edição recompilada nativamente para PC e totalmente traduzida para português.",
+    short_en: "King K. Rool and the Kremlings stole the banana hoard from Donkey Kong Island! Brave jungles, mines, reefs, and glaciers with Donkey and Diddy Kong in this natively recompiled PC edition fully translated into Brazilian Portuguese.",
+    about_pt: "# A aventura clássica, agora nativa para PC\nUm dos maiores clássicos de plataforma de todos os tempos retorna como um port nativo para Windows. Quando o temido King K. Rool e sua tropa de Kremlings invadem a Ilha Donkey Kong e roubam todo o estoque de bananas, cabe a Donkey Kong e Diddy Kong recuperar o tesouro.\n\nAlterne a qualquer momento entre a força de Donkey Kong e a agilidade de Diddy Kong para superar fases icônicas — das trilhas da selva às corridas alucinantes em carrinhos de mina, cavernas submersas e montanhas congeladas — até o confronto final no convés do Gang-Plank Galleon.\n\n# Principais destaques\nExplore 6 mundos repletos de fases secretas, salas de bônus e as letras K-O-N-G.\nConte com a ajuda dos amigos animais: Rambi, Expresso, Enguarde, Winky e Squawks.\nTrilha sonora lendária e jogabilidade fiel ao Super Nintendo original.\n\n# Edição PC (Recompilado)\nExecutável nativo para Windows x64 recompilado a partir do projeto DKC1Recomp, com tradução completa para Português do Brasil, áudio ajustado, suporte direto a controles DualShock 4 e XInput (Xbox), salvamento local na cabana da Candy e alternância entre tela cheia (F11) e proporção 4:3 ou preencher (F6).\n\n# Requisito para jogar\nO executável não inclui a ROM original. Coloque sua própria cópia de Donkey Kong Country (USA) (Rev 1).sfc sem cabeçalho na pasta do jogo.",
+    about_en: "# The Classic Adventure, Now Native on PC\nOne of the greatest platforming classics of all time returns as a native Windows port. When the feared King K. Rool and his Kremling army raid Donkey Kong Island and steal the entire banana hoard, Donkey Kong and Diddy Kong must embark on an island-spanning journey to take it back.\n\nSwap on the fly between Donkey Kong's strength and Diddy Kong's agility across iconic stages — from lush jungle trails to blistering mine cart runs, sunken coral reefs, and icy peaks — all the way to the final showdown aboard Gang-Plank Galleon.\n\n# Key Highlights\nExplore 6 worlds packed with secret stages, bonus rooms, and hidden K-O-N-G letters.\nTeam up with animal buddies: Rambi, Expresso, Enguarde, Winky, and Squawks.\nLegendary soundtrack and gameplay faithful to the original Super Nintendo release.\n\n# PC Edition (Recompiled)\nNative Windows x64 executable recompiled from the public DKC1Recomp project, featuring a complete Brazilian Portuguese translation, tuned audio, direct DualShock 4 and XInput (Xbox) controller support, local saving at Candy's Save Point, and instant fullscreen (F11) and 4:3 / stretch (F6) toggles.\n\n# Requirement\nThe executable does not include the original ROM. Place your own headerless copy of Donkey Kong Country (USA) (Rev 1).sfc inside the game folder to play.",
+    features_pt: "Um jogador, Port nativo para PC (Windows x64), Suporte completo a controle (Xbox / DualShock 4), Tela cheia e proporção 4:3, Salvamento local, Tradução completa em Português (Brasil)",
+    features_en: "Single-player, Native PC port (Windows x64), Full controller support (Xbox / DualShock 4), Fullscreen & 4:3 aspect toggle, Local saves, Full Brazilian Portuguese translation",
+    legal_pt: "Port nativo independente para PC baseado no projeto DKC1Recomp (uso não comercial). Donkey Kong Country é marca de Nintendo / Rare.",
+    legal_en: "Independent native PC port based on the DKC1Recomp project (non-commercial use). Donkey Kong Country is a trademark of Nintendo / Rare.",
+    minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 2.0 GHz ou superior\nMemória: 512 MB de RAM\nPlaca de vídeo: Compatível com DirectX / OpenGL\nArmazenamento: 15 MB de espaço disponível\nControle: Teclado, XInput (Xbox) ou DualShock 4",
+    minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 2.0 GHz or better\nMemory: 512 MB RAM\nGraphics: DirectX / OpenGL compatible GPU\nStorage: 15 MB available space\nInput: Keyboard, XInput (Xbox), or DualShock 4",
+    recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Quad-core 2.5 GHz ou superior\nMemória: 2 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 50 MB de espaço disponível\nControle: DualSense, DualShock 4 ou Controle Xbox",
+    recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Quad-core 2.5 GHz or better\nMemory: 2 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 50 MB available space\nInput: DualSense, DualShock 4, or Xbox Controller",
+    languages_pt: "Interface e legendas:\nPortuguês (Brasil) — Tradução completa (menus, diálogos, dicas e créditos)\nInglês (original)",
+    languages_en: "Interface and subtitles:\nPortuguese (Brazil) — Full translation (menus, dialogues, hints, and credits)\nEnglish (original)",
     controller: "full",
     fallback_wide: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
     fallback_hero: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/cabana-de-salvamento.webp",
@@ -140,6 +162,7 @@ fn is_pt(lang: &str) -> bool {
 struct ResolvedArt {
     capsule: Option<String>,
     hero: Option<String>,
+    local_hero: Option<String>,
     logo: Option<String>,
     header: Option<String>,
     grid: Option<String>,
@@ -160,7 +183,53 @@ pub fn trim_cache() {
 }
 
 fn cache_file(app: &AppHandle) -> PathBuf {
-    launcher(app).dirs.data.join("store3n-cache").join("art-v1.json")
+    launcher(app).dirs.data.join("store3n-cache").join("art-v2.json")
+}
+
+fn preview_art_id(slug: &str) -> String {
+    format!("_store3n-{slug}")
+}
+
+fn local_hero_exists(app: &AppHandle, slug: &str, url: &str) -> bool {
+    let prefix = format!("app://art/{}/", preview_art_id(slug));
+    let Some(filename) = url.strip_prefix(&prefix) else { return false };
+    !filename.is_empty() && launcher(app).dirs.art.join(preview_art_id(slug)).join(filename).is_file()
+}
+
+async fn ensure_local_hero(app: &AppHandle, entry: &CatalogEntry, art: &mut ResolvedArt) -> bool {
+    if let Some(existing) = art.local_hero.as_deref() {
+        if local_hero_exists(app, entry.slug, existing) {
+            return false;
+        }
+        art.local_hero = None;
+    }
+
+    let mut urls = Vec::new();
+    for u in &art.heroes {
+        if !urls.contains(u) {
+            urls.push(u.clone());
+        }
+    }
+    if let Some(u) = &art.hero {
+        if !urls.contains(u) {
+            urls.push(u.clone());
+        }
+    }
+    let fb = entry.fallback_hero.to_string();
+    if !urls.contains(&fb) {
+        urls.push(fb);
+    }
+
+    let preview_id = preview_art_id(entry.slug);
+    let dir = launcher(app).dirs.art.join(&preview_id);
+    if tokio::fs::create_dir_all(&dir).await.is_err() {
+        return false;
+    }
+    if let Some(filename) = metadata::download(&urls, &dir.join("hero")).await {
+        art.local_hero = Some(format!("app://art/{preview_id}/{filename}"));
+        return true;
+    }
+    false
 }
 
 fn read_disk_art(path: &Path) -> HashMap<String, ResolvedArt> {
@@ -185,15 +254,30 @@ fn write_disk_art(path: &Path, map: &HashMap<String, ResolvedArt>) {
 }
 
 async fn resolve_art(app: &AppHandle, entry: &CatalogEntry) -> ResolvedArt {
-    if let Some((at, art)) = ART_MEM.lock().unwrap().get(entry.slug) {
+    let cached = ART_MEM.lock().unwrap().get(entry.slug).cloned();
+    if let Some((at, mut art)) = cached {
         if at.elapsed() < ART_MEM_TTL {
-            return art.clone();
+            let hero_ok = art
+                .local_hero
+                .as_deref()
+                .is_some_and(|u| local_hero_exists(app, entry.slug, u));
+            if hero_ok {
+                return art;
+            }
+            if ensure_local_hero(app, entry, &mut art).await {
+                ART_MEM.lock().unwrap().insert(entry.slug.to_string(), (Instant::now(), art.clone()));
+            }
+            return art;
         }
     }
 
     let path = cache_file(app);
     let mut disk = read_disk_art(&path);
-    if let Some(art) = disk.get(entry.slug).cloned() {
+    if let Some(mut art) = disk.get(entry.slug).cloned() {
+        if ensure_local_hero(app, entry, &mut art).await {
+            disk.insert(entry.slug.to_string(), art.clone());
+            write_disk_art(&path, &disk);
+        }
         ART_MEM.lock().unwrap().insert(entry.slug.to_string(), (Instant::now(), art.clone()));
         return art;
     }
@@ -219,6 +303,10 @@ async fn resolve_art(app: &AppHandle, entry: &CatalogEntry) -> ResolvedArt {
         }
     }
 
+    // Cache the hero locally under `_store3n-<slug>` so the PS5 hero drift,
+    // sideways wipe, and scrim tint extraction run with full CORS access.
+    ensure_local_hero(app, entry, &mut art).await;
+
     // Only persist to disk when we actually retrieved SGDB URLs so a temporary
     // offline startup doesn't pin empty fallbacks for 24h.
     let got_any = art.capsule.is_some() || art.hero.is_some() || art.logo.is_some() || art.grid.is_some();
@@ -238,12 +326,25 @@ fn build_item(entry: &CatalogEntry, art: &ResolvedArt, lang: &str) -> Value {
     let pt = is_pt(lang);
     let short = if pt { entry.short_pt } else { entry.short_en };
     let genres = if pt { entry.genres_pt } else { entry.genres_en };
+    let released = if pt { entry.released_pt } else { entry.released_en };
+    let developer = entry.developers.join(", ");
     let categories: Vec<&str> = genres.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
 
     let capsule = art.capsule.as_deref().unwrap_or(entry.fallback_capsule);
     let has_capsule = art.capsule.is_some();
-    let hero = art.hero.as_deref().unwrap_or(entry.fallback_hero);
-    let header = art.header.as_deref().unwrap_or(entry.fallback_wide);
+    let hero = art
+        .local_hero
+        .as_deref()
+        .or(art.hero.as_deref())
+        .unwrap_or(entry.fallback_hero);
+    let header = if art.hero.is_some() {
+        art.local_hero
+            .as_deref()
+            .or(art.header.as_deref())
+            .unwrap_or(entry.fallback_wide)
+    } else {
+        art.header.as_deref().unwrap_or(entry.fallback_wide)
+    };
     let logo = art.logo.as_deref();
 
     let screenshots: Vec<Value> = entry
@@ -258,10 +359,10 @@ fn build_item(entry: &CatalogEntry, art: &ResolvedArt, lang: &str) -> Value {
         "source": "store3n",
         "name": entry.name,
         "short": short,
-        "developer": entry.developer,
+        "developer": developer,
         "publisher": entry.publisher,
         "categories": categories,
-        "released": entry.released,
+        "released": released,
         "comingSoon": false,
         "repoUrl": entry.repo_url,
         "releaseUrl": entry.release_url,
@@ -296,15 +397,17 @@ fn build_product(entry: &CatalogEntry, art: &ResolvedArt, lang: &str) -> Value {
         "name": entry.name,
         "short": if pt { entry.short_pt } else { entry.short_en },
         "about": if pt { entry.about_pt } else { entry.about_en },
-        "released": entry.released,
+        "released": if pt { entry.released_pt } else { entry.released_en },
         "comingSoon": false,
-        "developers": [entry.developer],
+        "developers": entry.developers,
         "publishers": [entry.publisher],
         "genres": if pt { entry.genres_pt } else { entry.genres_en },
         "controller": entry.controller,
+        "features": if pt { entry.features_pt } else { entry.features_en },
+        "legal": if pt { entry.legal_pt } else { entry.legal_en },
         "languages": if pt { entry.languages_pt } else { entry.languages_en },
         "minimum": if pt { entry.minimum_pt } else { entry.minimum_en },
-        "recommended": "",
+        "recommended": if pt { entry.recommended_pt } else { entry.recommended_en },
         "free": true,
         "repoUrl": entry.repo_url,
         "releaseUrl": entry.release_url,
@@ -316,16 +419,15 @@ fn build_product(entry: &CatalogEntry, art: &ResolvedArt, lang: &str) -> Value {
 fn search_score(entry: &CatalogEntry, q_lower: &str) -> i32 {
     let name_l = entry.name.to_lowercase();
     let slug_l = entry.slug.to_lowercase();
+    let devs_l = entry.developers.join(" ").to_lowercase();
     let hay = format!(
-        "{name_l} {slug_l} {} {} {} {} {} {} {} {}",
-        entry.developer.to_lowercase(),
+        "{name_l} {slug_l} {devs_l} {} {} {} {} {} {}",
         entry.platform.to_lowercase(),
         if entry.platform == "snes" { "super nintendo" } else { "" },
         entry.genres_pt.to_lowercase(),
         entry.genres_en.to_lowercase(),
         entry.short_pt.to_lowercase(),
         entry.short_en.to_lowercase(),
-        "",
     );
 
     if q_lower.is_empty() {
@@ -846,7 +948,7 @@ async fn register_and_cache_art(
     let meta = json!({
         "title": entry.name,
         "description": entry.short_pt,
-        "developer": entry.developer,
+        "developer": entry.developers.join(", "),
         "publisher": entry.publisher,
         "released": entry.released_ms,
     });
@@ -931,7 +1033,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn catalog_contains_donkey_kong_country_with_public_urls() {
+    fn catalog_contains_donkey_kong_country_with_public_urls_and_real_screenshots() {
         let entry = find_entry("donkey-kong-country").expect("DKC entry missing");
         assert_eq!(entry.name, "Donkey Kong Country");
         assert_eq!(entry.platform, "snes");
@@ -943,22 +1045,28 @@ mod tests {
         assert!(entry.repo_url.starts_with("https://github.com/rya3n/donkey-kong-country-pc"));
         assert!(entry.fallback_wide.starts_with("https://raw.githubusercontent.com/rya3n/"));
         assert!(entry.fallback_hero.starts_with("https://raw.githubusercontent.com/rya3n/"));
+        assert_eq!(entry.screenshots.len(), 6);
+        assert!(entry
+            .screenshots
+            .iter()
+            .all(|(full, thumb)| full.starts_with("https://mario.wiki.gallery/images/") && full == thumb));
         assert_eq!(lib_id(entry.slug), "store3n-donkey-kong-country");
         assert_eq!(store_appid(entry.slug), "store3n:donkey-kong-country");
     }
 
     #[test]
-    fn search_matches_name_acronym_and_platform() {
+    fn search_matches_name_acronym_platform_and_developer() {
         let dkc = find_entry("donkey-kong-country").unwrap();
         assert!(search_score(dkc, "donkey") >= 60);
         assert!(search_score(dkc, "dkc") >= 40);
         assert!(search_score(dkc, "snes") > 0);
         assert!(search_score(dkc, "super nintendo") > 0);
+        assert!(search_score(dkc, "rare") > 0);
         assert_eq!(search_score(dkc, "elden ring"), 0);
     }
 
     #[test]
-    fn build_item_and_product_localize_and_fallback_cleanly() {
+    fn build_item_and_product_prefer_local_hero_and_expose_full_store_cards() {
         let dkc = find_entry("donkey-kong-country").unwrap();
         let fallback = ResolvedArt::default();
         let item_pt = build_item(dkc, &fallback, "brazilian");
@@ -967,11 +1075,36 @@ mod tests {
         assert_eq!(item_pt["art"]["hasCapsule"], false);
         assert_eq!(item_pt["art"]["header"], dkc.fallback_wide);
         assert_eq!(item_pt["art"]["hero"], dkc.fallback_hero);
-        assert!(item_pt["short"].as_str().unwrap().contains("PT-BR"));
+        assert_eq!(item_pt["screenshots"].as_array().unwrap().len(), 6);
+        assert!(item_pt["short"].as_str().unwrap().contains("King K. Rool"));
+
+        let prod_pt = build_product(dkc, &fallback, "brazilian");
+        for field in [
+            "about",
+            "developers",
+            "publishers",
+            "released",
+            "genres",
+            "controller",
+            "features",
+            "minimum",
+            "recommended",
+            "languages",
+            "legal",
+        ] {
+            assert!(prod_pt.get(field).is_some(), "missing field {field}");
+        }
+        assert!(prod_pt["about"].as_str().unwrap().contains("# A aventura clássica"));
+        assert!(prod_pt["minimum"].as_str().unwrap().contains("# Mínimos"));
+        assert!(prod_pt["recommended"].as_str().unwrap().contains("# Recomendados"));
+        assert!(prod_pt["languages"].as_str().unwrap().contains("Português (Brasil)"));
+        assert!(prod_pt["features"].as_str().unwrap().contains("Um jogador"));
+        assert!(prod_pt["legal"].as_str().unwrap().contains("DKC1Recomp"));
 
         let sgdb = ResolvedArt {
             capsule: Some("https://cdn2.steamgriddb.com/grid/dkc.png".into()),
             hero: Some("https://cdn2.steamgriddb.com/hero/dkc.jpg".into()),
+            local_hero: Some("app://art/_store3n-donkey-kong-country/hero.jpg".into()),
             logo: Some("https://cdn2.steamgriddb.com/logo/dkc.png".into()),
             header: Some("https://cdn2.steamgriddb.com/hero/dkc.jpg".into()),
             grid: Some("https://cdn2.steamgriddb.com/grid/dkc-sq.png".into()),
@@ -982,7 +1115,18 @@ mod tests {
         assert_eq!(prod_en["item"]["art"]["hasCapsule"], true);
         assert_eq!(prod_en["item"]["art"]["capsule"], "https://cdn2.steamgriddb.com/grid/dkc.png");
         assert_eq!(prod_en["item"]["art"]["logo"], "https://cdn2.steamgriddb.com/logo/dkc.png");
-        assert!(prod_en["about"].as_str().unwrap().contains("Native Windows Port"));
+        assert_eq!(
+            prod_en["item"]["art"]["hero"],
+            "app://art/_store3n-donkey-kong-country/hero.jpg"
+        );
+        assert_eq!(
+            prod_en["item"]["art"]["main"],
+            "app://art/_store3n-donkey-kong-country/hero.jpg"
+        );
+        assert!(prod_en["about"].as_str().unwrap().contains("# The Classic Adventure"));
+        assert!(prod_en["minimum"].as_str().unwrap().contains("# Minimum"));
+        assert!(prod_en["recommended"].as_str().unwrap().contains("# Recommended"));
+        assert!(prod_en["languages"].as_str().unwrap().contains("Portuguese (Brazil)"));
     }
 
     #[test]

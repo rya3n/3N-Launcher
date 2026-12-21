@@ -65,10 +65,10 @@ async function extractTint(img) {
 }
 
 function load(url) {
-  const attempt = (src) =>
+  const attempt = (src, cors = true) =>
     new Promise((resolve) => {
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      if (cors) img.crossOrigin = 'anonymous';
       img.decoding = 'async';
       let done = false;
       const finish = (v) => {
@@ -85,10 +85,14 @@ function load(url) {
       );
     });
   const src = window.appUrl ? window.appUrl(url) : url;
-  return attempt(src).then((img) => {
+  return attempt(src, true).then((img) => {
     if (img) return img;
     const alt = window.appFallbackUrl ? window.appFallbackUrl(src) : null;
-    return alt ? attempt(alt) : null;
+    if (alt) return attempt(alt, true);
+    if (/^https:\/\//i.test(src) && !/\.ps5launcher\.example\//i.test(src)) {
+      return attempt(src, false);
+    }
+    return null;
   });
 }
 
