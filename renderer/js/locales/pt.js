@@ -1821,4 +1821,17 @@ export default {
   "That download hasn’t started in Steam yet.": "Esse download ainda não começou na Steam.",
   "Couldn't pause": "Não foi possível pausar",
   "Couldn't cancel": "Não foi possível cancelar",
+  // Trophy labels
+  "Last earned": "Última obtida",
+  "Next trophy": "Próximo troféu",
+  "Platinum Trophy": "Troféu de Platina",
+  "Platinum trophy": "Troféu de Platina",
+  "Gold trophy": "Troféu de Ouro",
+  "Silver trophy": "Troféu de Prata",
+  "Bronze trophy": "Troféu de Bronze",
+  "Platinum trophy earned": "Troféu de Platina obtido",
+  "Platinum trophy pending": "Troféu de Platina pendente",
+  "1 trophy left for Platinum": "Falta 1 troféu para a Platina",
+  "{n} trophies left for Platinum": "Faltam {n} troféus para a Platina",
+  "Earn all other trophies in {name}.": "Obtenha todos os outros troféus em {name}.",
 };

@@ -42,6 +42,38 @@ function listen() {
 const EMU_ACH = new Set(['rpcs3', 'shadps4', 'duckstation', 'pcsx2', 'dolphin']);
 const iconSrc = (src) => (src ? (window.appUrl ? window.appUrl(src) : src) : null);
 
+const STEAM_NEW_CDN = 'https://shared.fastly.steamstatic.com/community_assets/images/apps/';
+const STEAM_OLD_CDN = 'https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/';
+
+function trophyImgHtml(src, { grade = 'bronze', locked = false, lazy = false } = {}) {
+  return `<img class="tr-icon-img"${lazy ? ' loading="lazy"' : ''} data-grade="${escapeHtml(grade)}" data-locked="${locked ? '1' : ''}" src="${escapeHtml(src)}" alt="">`;
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener(
+    'error',
+    (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLImageElement) || !el.classList.contains('tr-icon-img')) return;
+      const cur = el.getAttribute('src') || '';
+      if (!el.dataset.trFallback && cur.startsWith(STEAM_NEW_CDN)) {
+        el.dataset.trFallback = '1';
+        el.setAttribute('src', STEAM_OLD_CDN + cur.slice(STEAM_NEW_CDN.length));
+        return;
+      }
+      if (el.dataset.locked === '1' && el.closest('.tr-card-art')) {
+        el.remove();
+        return;
+      }
+      const tpl = document.createElement('template');
+      tpl.innerHTML = el.dataset.locked === '1' ? icon('trophyLocked') : gradeIconHtml(el.dataset.grade || 'bronze');
+      if (tpl.content.firstElementChild) el.replaceWith(tpl.content.firstElementChild);
+      else el.remove();
+    },
+    true
+  );
+}
+
 export const GRADES = ['platinum', 'gold', 'silver', 'bronze'];
 const GRADE_ORDER = { platinum: 0, gold: 1, silver: 2, bronze: 3 };
 const GRADE_POINTS = { bronze: 15, silver: 30, gold: 90, platinum: 300 };
@@ -316,7 +348,7 @@ export function trophyCardHtml(d, g = null) {
   return `<div class="card-head">${icon('trophy')}<span>${escapeHtml(t('Trophies'))}</span></div>
     ${progressHtml(sum)}
     <div class="tc-feature">
-      <span class="tc-art">${src ? `<img src="${escapeHtml(src)}" alt="">` : recent ? gradeIconHtml(recent.grade) : icon('trophyLocked')}</span>
+      <span class="tc-art">${src ? trophyImgHtml(src, { grade: recent?.grade || next?.grade || 'bronze', locked: !recent }) : recent ? gradeIconHtml(recent.grade) : icon('trophyLocked')}</span>
       <span class="tc-text"><small>${escapeHtml(t(recent ? 'Last earned' : sum.known ? 'Next trophy' : 'Trophy'))}</small>
       <b>${escapeHtml(next?.name || t('Hidden Trophy'))}</b></span>
       ${next ? gradeIconHtml(next.grade) : ''}
@@ -583,7 +615,7 @@ function openTrophyRail(g, group = null) {
     const src = !secret && iconSrc(a.achieved ? a.icon : a.iconGray || a.icon);
     const title = secret ? t('Hidden Trophy') : a.name;
     const desc = secret ? t('Select to reveal details.') : a.desc;
-    const art = src ? `<img loading="lazy" src="${escapeHtml(src)}" alt="">` : '';
+    const art = src ? trophyImgHtml(src, { grade: a.grade, locked: !a.achieved, lazy: true }) : '';
     const button = h('button', {
       class: 'fx tr-card ' + (a.achieved ? 'earned' : 'locked'),
       html: `<span class="tr-card-art">${a.achieved ? art || gradeIconHtml(a.grade) : art + icon('trophyLocked')}</span>
@@ -680,7 +712,7 @@ function openTrophyRail(g, group = null) {
     infoDialog({
       title: a.name,
       html: `<div class="tr-detail">
-      <div class="tr-detail-art${a.achieved ? '' : ' locked'}">${src ? `<img src="${escapeHtml(src)}" alt="">` : gradeIconHtml(a.grade)}</div>
+      <div class="tr-detail-art${a.achieved ? '' : ' locked'}">${src ? trophyImgHtml(src, { grade: a.grade, locked: !a.achieved }) : gradeIconHtml(a.grade)}</div>
       <div class="tr-detail-meta">
         <div class="tr-detail-grade">${gradeIconHtml(a.grade)}${escapeHtml(t(GRADE_LABELS[a.grade]))}</div>
         <div class="tr-detail-desc">${escapeHtml(a.desc || t('No description available.'))}</div>

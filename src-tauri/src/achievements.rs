@@ -28,8 +28,19 @@ use std::{
 use tauri::AppHandle;
 
 const API: &str = "https://api.steampowered.com";
-const CDN: &str = "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps";
+const CDN: &str = "https://shared.fastly.steamstatic.com/community_assets/images/apps";
+const LEGACY_CDN_MARKER: &str = "/steamcommunity/public/images/apps/";
 const FRESH: i64 = 60 * 1000;
+
+fn normalize_icon_url(url: &str) -> String {
+    if let Some(pos) = url.find(LEGACY_CDN_MARKER) {
+        let rest = &url[pos + LEGACY_CDN_MARKER.len()..];
+        if !rest.is_empty() {
+            return format!("{CDN}/{rest}");
+        }
+    }
+    url.to_string()
+}
 const RARITY_FRESH: i64 = 6 * 60 * 60 * 1000;
 const FILE_POLL: u64 = 2000;
 const WEB_POLL: i64 = 60 * 1000;
@@ -272,8 +283,8 @@ async fn web_schema(app: &AppHandle, app_id: &str, lang: &str) -> Result<Option<
                     "name": a["displayName"].as_str().filter(|s| !s.is_empty()).unwrap_or(id),
                     "desc": a["description"].as_str().unwrap_or_default(),
                     "hidden": num(&a["hidden"]) == 1,
-                    "icon": a["icon"].as_str(),
-                    "iconGray": a["icongray"].as_str(),
+                    "icon": a["icon"].as_str().filter(|s| !s.is_empty()).map(normalize_icon_url),
+                    "iconGray": a["icongray"].as_str().filter(|s| !s.is_empty()).map(normalize_icon_url),
                     "achieved": false,
                     "time": 0,
                 })
@@ -547,5 +558,29 @@ pub fn stop(app: &AppHandle) {
     crate::emu_achievements::stop(app);
     for (_, w) in st(app).watches.lock().unwrap().drain() {
         w.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_icon_url_upgrades_legacy_steam_hosts() {
+        let legacy = "https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps/227300/a9beda0115e12ef2bf411c547a1480e4ec0fa059.jpg";
+        let media = "https://media.steampowered.com/steamcommunity/public/images/apps/227300/abc.jpg";
+        let expected = "https://shared.fastly.steamstatic.com/community_assets/images/apps/227300/a9beda0115e12ef2bf411c547a1480e4ec0fa059.jpg";
+        assert_eq!(normalize_icon_url(legacy), expected);
+        assert_eq!(normalize_icon_url(media), "https://shared.fastly.steamstatic.com/community_assets/images/apps/227300/abc.jpg");
+    }
+
+    #[test]
+    fn normalize_icon_url_preserves_modern_and_non_steam_urls() {
+        let modern = "https://shared.fastly.steamstatic.com/community_assets/images/apps/227300/abc.jpg";
+        let local = "app://art/foo.png";
+        let ra = "https://media.retroachievements.org/Badge/12345.png";
+        assert_eq!(normalize_icon_url(modern), modern);
+        assert_eq!(normalize_icon_url(local), local);
+        assert_eq!(normalize_icon_url(ra), ra);
     }
 }

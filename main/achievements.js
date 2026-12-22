@@ -22,7 +22,7 @@ const scanner = require('./scanner');
 const { steamAccounts } = require('./steamowned');
 
 const API = 'https://api.steampowered.com';
-const CDN = 'https://cdn.akamai.steamstatic.com/steamcommunity/public/images/apps';
+const CDN = 'https://shared.fastly.steamstatic.com/community_assets/images/apps';
 const STEAM64 = 76561197960265728n;
 const FRESH = 60 * 1000; // a game's list read less than this long ago is used as it is
 const RARITY_FRESH = 6 * 60 * 60 * 1000;
