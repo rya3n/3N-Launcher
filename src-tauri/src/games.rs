@@ -30,6 +30,7 @@ pub struct GamesState {
     /// exited while still starting.
     launch_watch: AtomicU64,
     launch_watch_id: Mutex<Option<String>>,
+    handoff_id: Mutex<Option<String>>,
     launch_ended_at: AtomicI64,
     cover_on: AtomicBool,
     dl_cover: AtomicBool,
@@ -182,6 +183,9 @@ fn on_win_event(kind: winapi::WinEvent, hwnd: isize) {
     match kind {
         winapi::WinEvent::Foreground => {
             let focused = main_focused(app);
+            if !focused && !launcher(app).monitor.is_empty() {
+                monitor::poke(app, 200);
+            }
             if launcher(app).games.main_focused.swap(focused, Ordering::SeqCst) != focused {
                 if focused {
                     on_focus(app);
@@ -525,22 +529,71 @@ pub fn ensure_fullscreen(app: &AppHandle) {
     }
 }
 
+fn should_restore_on_exit(restore_setting: bool, was_in_launcher: bool, other_active: bool) -> bool {
+    restore_setting && !was_in_launcher && !other_active
+}
+
 /// Bring the launcher to the front, optionally navigating somewhere.
 pub async fn show_launcher(app: &AppHandle, nav: Option<Value>) {
     let Some(win) = main_window(app) else { return };
     let h = hwnd_of(&win);
+    set_sleep(app, false);
     set_occluded(app, false);
+    let was_iconic = winapi::is_iconic(h);
+    let _ = win.unminimize();
+    let _ = win.show();
     winapi::restore_and_show(h);
-    ensure_fullscreen(app);
-    if !launcher(app).system.focus_window(h).await {
-        let _ = win.set_focus();
+    if was_iconic {
+        tokio::time::sleep(Duration::from_millis(60)).await;
     }
+    ensure_fullscreen(app);
+    let l = launcher(app);
+    if !l.system.focus_window(h).await || !main_focused(app) {
+        // Bypass Windows foreground lock / DirectX mode reset with a brief topmost nudge.
+        winapi::set_topmost(h, true);
+        winapi::move_top(h);
+        winapi::restore_and_show(h);
+        let _ = l.system.focus_window(h).await;
+        let _ = win.set_focus();
+        let keep_top = l.games.cover_on.load(Ordering::SeqCst) || l.games.dl_cover.load(Ordering::SeqCst);
+        if !keep_top {
+            winapi::set_topmost(h, false);
+        }
+    }
+    ensure_fullscreen(app);
     if let Some(wv) = app.get_webview_window("main") {
         crate::webview2::focus_page(&wv);
     }
     if let Some(nav) = nav {
         send(app, "navigate", nav);
     }
+}
+
+/// Restore the launcher after a game or cloud gaming app exits, with one
+/// post-settle focus re-check to survive DirectX mode resets or Steam popups.
+pub fn restore_on_exit(app: &AppHandle) {
+    let overlay_open = overlay::visible(app);
+    let was_in_launcher = launcher_in_front(app) && !overlay_open;
+    let other_active = !launcher(app).monitor.is_empty() || crate::cloudgaming::any_running();
+    let restore = should_restore_on_exit(truthy(&setting(app, "restoreOnExit")), was_in_launcher, other_active);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if overlay_open {
+            overlay::hide_now(&app, false).await;
+        }
+        if restore {
+            show_launcher(&app, Some(json!({ "view": "home" }))).await;
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            let l = launcher(&app);
+            if !l.games.quitting.load(Ordering::SeqCst)
+                && l.monitor.is_empty()
+                && !crate::cloudgaming::any_running()
+                && !launcher_in_front(&app)
+            {
+                show_launcher(&app, None).await;
+            }
+        }
+    });
 }
 
 /// Monitor hook: the running list changed.
@@ -565,10 +618,23 @@ pub fn on_change(app: &AppHandle, list: Value) {
 pub fn on_ended(app: &AppHandle, id: &str, minutes: i64) {
     crate::debug::note("gameEnded", serde_json::json!({ "game": id, "minutes": minutes }));
     let l = launcher(app);
-    // It quit while still starting: stop keeping the launcher on top for it.
-    // The watch itself goes on for a moment, in case a launcher process handed over.
-    if l.games.launch_watch_id.lock().unwrap().as_deref() == Some(id) {
+    // It quit while still starting (or during launch handoff): abort handoff
+    // immediately so it can never re-minimize the launcher after Alt+F4.
+    let watching_this = l.games.launch_watch_id.lock().unwrap().as_deref() == Some(id);
+    let handoff_this = {
+        let mut h = l.games.handoff_id.lock().unwrap();
+        if h.as_deref() == Some(id) {
+            *h = None;
+            true
+        } else {
+            false
+        }
+    };
+    if watching_this || handoff_this {
         l.games.launch_ended_at.store(now_ms(), Ordering::SeqCst);
+        if handoff_this {
+            l.games.launch_watch.fetch_add(1, Ordering::SeqCst);
+        }
         set_cover(app, false);
     }
     controller::clear_launching(app, id);
@@ -579,18 +645,7 @@ pub fn on_ended(app: &AppHandle, id: &str, minutes: i64) {
         overlay::clear_picture(app);
     }
     send(app, "game:exited", json!({ "id": id, "minutes": minutes, "shortLived": minutes < 1 }));
-    let overlay_open = overlay::visible(app);
-    let was_in_launcher = launcher_in_front(app) && !overlay_open;
-    let restore = truthy(&setting(app, "restoreOnExit")) && !was_in_launcher;
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if overlay_open {
-            overlay::hide_now(&app, false).await;
-        }
-        if restore {
-            show_launcher(&app, Some(json!({ "view": "home" }))).await;
-        }
-    });
+    restore_on_exit(app);
 }
 
 /* ---------------------------------------------------------------- */
@@ -845,8 +900,16 @@ fn snap_wins(wins: &[Value]) -> String {
 fn handoff_and_minimize(app: AppHandle, id: String, game_hwnd: isize, dirs: Vec<String>, is_epic: bool) {
     let mode = setting(&app, "onLaunch").as_str().unwrap_or("").to_string();
     let post_token = launcher(&app).games.launch_watch.load(Ordering::SeqCst);
+    *launcher(&app).games.handoff_id.lock().unwrap() = Some(id.clone());
     launch_trace(&app, false, &format!("handoff start id={id} hwnd={game_hwnd} mode={mode} epic={is_epic} excl={}", winapi::exclusive_fullscreen()));
     tauri::async_runtime::spawn(async move {
+        let clear_handoff = |a: &AppHandle, gid: &str| {
+            let l = launcher(a);
+            let mut h = l.games.handoff_id.lock().unwrap();
+            if h.as_deref() == Some(gid) {
+                *h = None;
+            }
+        };
         let sys = launcher(&app).system.clone();
         if mode == "close" {
             // Give multi-window starters a brief moment to hand off foreground rights before quitting.
@@ -857,6 +920,7 @@ fn handoff_and_minimize(app: AppHandle, id: String, game_hwnd: isize, dirs: Vec<
             if !winapi::exclusive_fullscreen() {
                 tokio::time::sleep(Duration::from_millis(900)).await;
             }
+            clear_handoff(&app, &id);
             if launcher(&app).games.launch_watch.load(Ordering::SeqCst) == post_token {
                 quit(&app);
             }
@@ -872,6 +936,7 @@ fn handoff_and_minimize(app: AppHandle, id: String, game_hwnd: isize, dirs: Vec<
                     }
                 }
             }
+            clear_handoff(&app, &id);
             return;
         }
         if game_hwnd != 0 {
@@ -916,6 +981,9 @@ fn handoff_and_minimize(app: AppHandle, id: String, game_hwnd: isize, dirs: Vec<
                 break;
             }
             let fg_now = winapi::foreground_hwnd();
+            if target != 0 && !winapi::is_window(target) {
+                monitor::poke(&app, 120);
+            }
             stable_checks = if fg_now == target && target_was_fs && target != 0 { stable_checks + 1 } else { 0 };
             let main_h = main_hwnd(&app);
             if minimized_done && fg_now == main_h && now - minimized_at > 700 {
@@ -1009,6 +1077,7 @@ fn handoff_and_minimize(app: AppHandle, id: String, game_hwnd: isize, dirs: Vec<
                 }
             }
         }
+        clear_handoff(&app, &id);
     });
 }
 
@@ -1206,6 +1275,7 @@ fn when_game_shows(app: &AppHandle, id: &str, then: impl FnOnce(isize) + Send + 
             if let Some(w) = game {
                 let hwnd = w["hwnd"].as_i64().unwrap_or(0) as isize;
                 launch_trace(&app, false, &format!("watch +{}ms MATCHED hwnd={hwnd} w={} h={} mw={} mh={} fs={} large={}", now - t0, n(&w, "w"), n(&w, "h"), n(&w, "mw"), n(&w, "mh"), is_fullscreen_win(&w, excl_fs), is_large_win(&w)));
+                monitor::tick(&app).await;
                 monitor::follow_window(&app, hwnd).await;
                 if !current() {
                     return;
@@ -1343,4 +1413,17 @@ pub fn before_quit(app: &AppHandle) -> bool {
     }
     quit(app);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_on_exit_decision_respects_setting_focus_and_other_apps() {
+        assert!(should_restore_on_exit(true, false, false));
+        assert!(!should_restore_on_exit(false, false, false));
+        assert!(!should_restore_on_exit(true, true, false));
+        assert!(!should_restore_on_exit(true, false, true));
+    }
 }

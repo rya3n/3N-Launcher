@@ -72,6 +72,9 @@ fn maybe_minimize_launcher(app: &AppHandle, delay_ms: u64) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        if !any_running() {
+            return;
+        }
         if let Some(w) = app.get_webview_window("main") {
             if !games::main_focused(&app) {
                 let _ = w.minimize();
@@ -84,13 +87,21 @@ fn pid_alive(pid: u32) -> bool {
     pid != 0 && winapi::processes().iter().any(|(p, _, _)| *p == pid)
 }
 
+fn find_native_gfn_pid(exclude_pid: u32) -> Option<u32> {
+    winapi::processes()
+        .into_iter()
+        .find(|(p, _, n)| *p != 0 && *p != exclude_pid && n.eq_ignore_ascii_case("GeForceNOW.exe"))
+        .map(|(p, _, _)| p)
+}
+
 fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, via: &str) {
-    let pid = child.id();
+    let initial_pid = child.id();
+    let started_at = util::now_ms();
     let entry = ActiveCloud {
         id: spec.id.to_string(),
         name: spec.name.to_string(),
-        pid,
-        since: util::now_ms(),
+        pid: initial_pid,
+        since: started_at,
         via: via.to_string(),
     };
     {
@@ -100,14 +111,43 @@ fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, v
     emit_running(app);
     let app = app.clone();
     let id = spec.id.to_string();
+    let is_native_gfn = via == "native" && spec.check_native_gfn;
     std::thread::Builder::new()
         .name(format!("cloud-watch-{id}"))
         .stack_size(256 * 1024)
         .spawn(move || {
             let _ = child.wait();
+            let mut tracked_pid = initial_pid;
+            // Handle native GeForce NOW bootstrapper handing off to a new GeForceNOW.exe PID.
+            if is_native_gfn && util::now_ms() - started_at < 5_000 {
+                let mut handed_off = None;
+                for _ in 0..5 {
+                    std::thread::sleep(Duration::from_millis(300));
+                    if let Some(np) = find_native_gfn_pid(initial_pid) {
+                        handed_off = Some(np);
+                        break;
+                    }
+                }
+                if let Some(np) = handed_off {
+                    tracked_pid = np;
+                    let mut guard = RUNNING.lock().unwrap();
+                    if let Some(e) = guard.get_mut(&id) {
+                        if e.pid == initial_pid {
+                            e.pid = np;
+                        }
+                    }
+                    drop(guard);
+                    loop {
+                        std::thread::sleep(Duration::from_millis(400));
+                        if find_native_gfn_pid(0).is_none() {
+                            break;
+                        }
+                    }
+                }
+            }
             let removed = {
                 let mut guard = RUNNING.lock().unwrap();
-                if guard.get(&id).is_some_and(|e| e.pid == pid) {
+                if guard.get(&id).is_some_and(|e| e.pid == tracked_pid) {
                     guard.remove(&id);
                     true
                 } else {
@@ -116,6 +156,7 @@ fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, v
             };
             if removed {
                 emit_running(&app);
+                games::restore_on_exit(&app);
             }
         })
         .ok();
@@ -160,9 +201,10 @@ fn browser_app_args(url: &str, profile_dir: &Path, is_edge: bool) -> Vec<String>
         "--start-fullscreen".into(),
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
+        "--disable-background-mode".into(),
     ];
     if is_edge {
-        args.push("--disable-features=msEdgeSidebarV2".into());
+        args.push("--disable-features=msEdgeSidebarV2,msEdgeStartupBoost".into());
     }
     args
 }
@@ -390,11 +432,13 @@ mod tests {
         assert!(edge.contains(&"--start-fullscreen".to_string()));
         assert!(edge.contains(&"--no-first-run".to_string()));
         assert!(edge.contains(&"--no-default-browser-check".to_string()));
-        assert!(edge.contains(&"--disable-features=msEdgeSidebarV2".to_string()));
+        assert!(edge.contains(&"--disable-background-mode".to_string()));
+        assert!(edge.contains(&"--disable-features=msEdgeSidebarV2,msEdgeStartupBoost".to_string()));
 
         let chrome = browser_app_args("https://play.geforcenow.com", dir, false);
         assert!(chrome.contains(&"--app=https://play.geforcenow.com".to_string()));
         assert!(chrome.contains(&"--start-fullscreen".to_string()));
+        assert!(chrome.contains(&"--disable-background-mode".to_string()));
         assert!(!chrome.iter().any(|a| a.contains("msEdgeSidebarV2")));
     }
 
