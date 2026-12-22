@@ -1852,4 +1852,14 @@ export default {
   "Could not optimize Bluetooth power": "Não foi possível otimizar a energia do Bluetooth",
   "Administrator permission is required to change Windows Bluetooth power settings.": "É necessária permissão de administrador para alterar as configurações de energia do Bluetooth no Windows.",
   "DualShock 4 Wireless Controller": "Controle sem fio DualShock 4",
+  // PS5 Control Center & Capture Bar
+  "Switcher": "Alternador",
+  "Downloads/Uploads": "Downloads/Uploads",
+  "Playing Now": "Jogando agora",
+  "Recent Games": "Jogos recentes",
+  "No recent games yet.": "Nenhum jogo recente ainda.",
+  "Open Downloads": "Abrir Downloads",
+  "No downloads in progress.": "Nenhum download em andamento.",
+  "Enable Captures (OBS) in Settings to save clips and record video.": "Ative as Capturas (OBS) em Configurações para salvar clipes e gravar vídeos.",
+  "Return to Game": "Voltar ao jogo",
 };

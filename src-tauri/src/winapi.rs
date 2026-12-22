@@ -5,7 +5,8 @@
 use std::{ffi::c_void, path::Path};
 use windows::core::{Interface, HSTRING};
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC, SelectObject,
+    BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CAPTUREBLT, DIB_RGB_COLORS, HGDIOBJ, SRCCOPY,
 };
 use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ};
@@ -177,6 +178,53 @@ unsafe fn icon_to_png(icon: HICON) -> Option<Vec<u8>> {
         writer.write_image_data(&px).ok()?;
     }
     Some(out)
+}
+
+/// Capture a screen rectangle (physical pixels) directly via GDI and encode it
+/// as an opaque RGBA PNG. Forces alpha to 255 because GDI leaves it zeroed.
+pub fn capture_monitor_png((x, y, w, h): (i32, i32, i32, i32)) -> Result<Vec<u8>, String> {
+    if w <= 0 || h <= 0 {
+        return Err("Invalid capture dimensions.".into());
+    }
+    unsafe {
+        let screen_dc = GetDC(None);
+        if screen_dc.is_invalid() {
+            return Err("Could not acquire screen DC.".into());
+        }
+        let mem_dc = CreateCompatibleDC(Some(screen_dc));
+        if mem_dc.is_invalid() {
+            ReleaseDC(None, screen_dc);
+            return Err("Could not create compatible DC.".into());
+        }
+        let bmp = CreateCompatibleBitmap(screen_dc, w, h);
+        if bmp.is_invalid() {
+            let _ = DeleteDC(mem_dc);
+            ReleaseDC(None, screen_dc);
+            return Err("Could not create capture bitmap.".into());
+        }
+        let old = SelectObject(mem_dc, HGDIOBJ(bmp.0));
+        let blt = BitBlt(mem_dc, 0, 0, w, h, Some(screen_dc), x, y, SRCCOPY | CAPTUREBLT);
+        let bgra = if blt.is_ok() { bitmap_bits(mem_dc, bmp, w, h) } else { None };
+        SelectObject(mem_dc, old);
+        let _ = DeleteObject(HGDIOBJ(bmp.0));
+        let _ = DeleteDC(mem_dc);
+        ReleaseDC(None, screen_dc);
+
+        let mut px = bgra.ok_or_else(|| "Failed to capture screen pixels.".to_string())?;
+        for p in px.chunks_mut(4) {
+            p.swap(0, 2); // BGRA -> RGBA
+            p[3] = 255; // GDI screen captures leave alpha at 0
+        }
+        let mut out = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            let mut writer = enc.write_header().map_err(|e| e.to_string())?;
+            writer.write_image_data(&px).map_err(|e| e.to_string())?;
+        }
+        Ok(out)
+    }
 }
 
 /* ---------------- Overlay window placement ---------------- */
@@ -841,4 +889,17 @@ pub fn is_desktop_window(h: isize) -> bool {
     }
     let cls = String::from_utf16_lossy(&buf[..n as usize]);
     matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow" | "TaskListThumbnailWnd")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capture_monitor_png_rejects_non_positive_dims() {
+        assert!(capture_monitor_png((0, 0, 0, 100)).is_err());
+        assert!(capture_monitor_png((0, 0, 100, 0)).is_err());
+        assert!(capture_monitor_png((0, 0, -10, 100)).is_err());
+        assert!(capture_monitor_png((0, 0, 100, -10)).is_err());
+    }
 }

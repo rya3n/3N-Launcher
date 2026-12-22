@@ -375,6 +375,7 @@ pub fn public_state(app: &AppHandle) -> Value {
     s["recordSince"] = json!(i.record_since);
     s["dir"] = json!(dir(app).to_string_lossy());
     s["game"] = i.game.as_ref().map(|g| g["name"].clone()).unwrap_or(Value::Null);
+    s["nativeScreenshot"] = json!(true);
     s
 }
 
@@ -1497,27 +1498,136 @@ pub async fn save_clip(app: &AppHandle) -> Result<Value, String> {
     Ok(describe(&entry))
 }
 
-pub async fn screenshot(app: &AppHandle) -> Result<Value, String> {
-    ensure_loaded(app);
-    let game = ready(app)?;
-    let ext = if setting(app, "captureShotFormat") == "jpg" { "jpg" } else { "png" };
-    let t = crate::winapi::local_now();
-    let stem = format!("{} {:04}-{:02}-{:02} {:02}-{:02}-{:02}", safe_name(game["name"].as_str().unwrap_or("")), t.0, t.1, t.2, t.3, t.4, t.5);
-    let d = dir(app);
+fn active_capture_game_from(running: Option<Value>, cloud: Option<Value>, fg_title: &str) -> (String, Value) {
+    if let Some(g) = running.filter(|v| !v["name"].as_str().unwrap_or("").trim().is_empty()) {
+        return ("game".into(), g);
+    }
+    if let Some(c) = cloud.filter(|v| !v["name"].as_str().unwrap_or("").trim().is_empty()) {
+        return ("cloud".into(), c);
+    }
+    let clean = fg_title.trim();
+    let name = if clean.is_empty() { "Screenshot" } else { clean };
+    ("window".into(), json!({ "id": Value::Null, "name": name }))
+}
+
+fn current_capture_game(app: &AppHandle, target_hwnd: Option<isize>) -> Value {
+    let obs_game = o(app).inner.lock().unwrap().game.clone();
+    let running = obs_game.or_else(|| {
+        let (id, r) = launcher(app).monitor.current()?;
+        let name = crate::library::find(app, &id)
+            .and_then(|g| g["name"].as_str().map(str::to_string))
+            .unwrap_or_else(|| "Game".into());
+        Some(json!({ "id": id, "pid": r.pid, "name": name }))
+    });
+    let cloud = crate::cloudgaming::running_list()
+        .as_array()
+        .and_then(|arr| arr.first().cloned())
+        .map(|c| {
+            let name = c["name"].as_str().unwrap_or("Cloud Gaming").to_string();
+            json!({ "id": c["id"], "pid": c["pid"], "name": name })
+        });
+    let fg_title = target_hwnd
+        .filter(|h| *h != 0)
+        .map(crate::winapi::window_text)
+        .unwrap_or_default();
+    let (_, game) = active_capture_game_from(running, cloud, &fg_title);
+    game
+}
+
+fn unique_capture_name(d: &Path, stem: &str, ext: &str) -> String {
     let mut name = format!("{stem}.{ext}");
     let mut n = 2;
     while d.join(&name).exists() {
         name = format!("{stem} ({n}).{ext}");
         n += 1;
     }
-    let _ = tokio::fs::create_dir_all(&d).await;
-    if let Err(e) = req(app, "SaveSourceScreenshot", json!({ "sourceName": CAPTURE, "imageFormat": ext, "imageFilePath": d.join(&name).to_string_lossy(), "imageCompressionQuality": 95 })).await {
-        // Game Capture has no picture (not hooked yet, or the game blocks capture).
-        return Err(if e.to_lowercase().contains("render") { "The game isn’t being captured. Some games block capture tools.".into() } else { e });
+    name
+}
+
+async fn native_screenshot(app: &AppHandle, game: &Value, target_hwnd: Option<isize>) -> Result<Value, String> {
+    // Wait for the overlay / capture bar to finish closing so it never appears in the screenshot.
+    for _ in 0..30 {
+        if !crate::overlay::visible(app) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(15)).await;
     }
-    let entry = json!({ "file": name, "type": "screenshot", "game": game["name"], "gameId": game["id"], "time": now_ms(), "thumb": null });
+    tokio::time::sleep(Duration::from_millis(30)).await;
+
+    let mon_rect = target_hwnd
+        .filter(|h| *h != 0)
+        .and_then(crate::winapi::window_monitor_rect)
+        .unwrap_or_else(|| crate::winapi::monitor_rect(0, 0, 1, 1));
+
+    let mut ext = "png";
+    let mut bytes: Option<Vec<u8>> = None;
+
+    // For exclusive fullscreen windows, prefer WGC captureWindow via syshelper.
+    if let Some(h) = target_hwnd.filter(|h| *h != 0 && crate::winapi::exclusive_fullscreen() && !crate::winapi::is_iconic(*h)) {
+        let w = mon_rect.2.clamp(640, 3840);
+        if let Ok(v) = launcher(app).system.request("captureWindow", json!({ "hwnd": h as i64, "width": w }), 1200).await {
+            if let Some(b64) = v["data"].as_str() {
+                if let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                    if !decoded.is_empty() {
+                        bytes = Some(decoded);
+                        ext = "jpg";
+                    }
+                }
+            }
+        }
+    }
+
+    let data = match bytes {
+        Some(b) => b,
+        None => tauri::async_runtime::spawn_blocking(move || crate::winapi::capture_monitor_png(mon_rect))
+            .await
+            .map_err(|e| e.to_string())??,
+    };
+
+    let t = crate::winapi::local_now();
+    let stem = format!("{} {:04}-{:02}-{:02} {:02}-{:02}-{:02}", safe_name(game["name"].as_str().unwrap_or("Capture")), t.0, t.1, t.2, t.3, t.4, t.5);
+    let d = dir(app);
+    let _ = tokio::fs::create_dir_all(&d).await;
+    let name = unique_capture_name(&d, &stem, ext);
+    tokio::fs::write(d.join(&name), data).await.map_err(|e| e.to_string())?;
+
+    let entry = json!({
+        "file": name,
+        "type": "screenshot",
+        "game": game["name"],
+        "gameId": game["id"],
+        "time": now_ms(),
+        "thumb": null
+    });
     add_to_index(app, entry.clone());
     Ok(describe(&entry))
+}
+
+pub async fn screenshot(app: &AppHandle) -> Result<Value, String> {
+    ensure_loaded(app);
+    let target_hwnd = crate::overlay::game_window(app)
+        .map(|h| h as isize)
+        .or_else(|| {
+            let fg = crate::winapi::foreground_hwnd();
+            (fg != 0 && fg != crate::overlay::hwnd(app) && fg != crate::games::main_hwnd(app)).then_some(fg)
+        });
+
+    if let Ok(game) = ready(app) {
+        let ext = if setting(app, "captureShotFormat") == "jpg" { "jpg" } else { "png" };
+        let t = crate::winapi::local_now();
+        let stem = format!("{} {:04}-{:02}-{:02} {:02}-{:02}-{:02}", safe_name(game["name"].as_str().unwrap_or("")), t.0, t.1, t.2, t.3, t.4, t.5);
+        let d = dir(app);
+        let _ = tokio::fs::create_dir_all(&d).await;
+        let name = unique_capture_name(&d, &stem, ext);
+        if req(app, "SaveSourceScreenshot", json!({ "sourceName": CAPTURE, "imageFormat": ext, "imageFilePath": d.join(&name).to_string_lossy(), "imageCompressionQuality": 95 })).await.is_ok() {
+            let entry = json!({ "file": name, "type": "screenshot", "game": game["name"], "gameId": game["id"], "time": now_ms(), "thumb": null });
+            add_to_index(app, entry.clone());
+            return Ok(describe(&entry));
+        }
+    }
+
+    let game = current_capture_game(app, target_hwnd);
+    native_screenshot(app, &game, target_hwnd).await
 }
 
 /// Start a recording, or stop the running one (returns the saved file then).
@@ -1693,4 +1803,31 @@ pub async fn remove(app: &AppHandle, file: &Value) -> Result<bool, String> {
 #[allow(dead_code)]
 fn _unused(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     app.get_webview_window("main")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_capture_game_prefers_running_then_cloud_then_window() {
+        let g = json!({ "id": "steam:1", "name": "Elden Ring" });
+        let c = json!({ "id": "xcloud", "name": "Xbox Cloud Gaming" });
+
+        let (k1, v1) = active_capture_game_from(Some(g.clone()), Some(c.clone()), "Other");
+        assert_eq!(k1, "game");
+        assert_eq!(v1["name"], "Elden Ring");
+
+        let (k2, v2) = active_capture_game_from(None, Some(c.clone()), "Edge");
+        assert_eq!(k2, "cloud");
+        assert_eq!(v2["name"], "Xbox Cloud Gaming");
+
+        let (k3, v3) = active_capture_game_from(None, None, "  Donkey Kong Country  ");
+        assert_eq!(k3, "window");
+        assert_eq!(v3["name"], "Donkey Kong Country");
+
+        let (k4, v4) = active_capture_game_from(None, None, "   ");
+        assert_eq!(k4, "window");
+        assert_eq!(v4["name"], "Screenshot");
+    }
 }

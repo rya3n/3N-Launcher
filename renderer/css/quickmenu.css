@@ -294,7 +294,8 @@ html[data-appearance="ps2"] .qm.has-art .qm-hints {
   opacity: 0;
 }
 
-.qm-badge {
+.qm-badge,
+.qm-dl-badge {
   position: absolute;
   top: 0.4rem;
   right: 0.2rem;
@@ -309,6 +310,151 @@ html[data-appearance="ps2"] .qm.has-art .qm-hints {
   place-items: center;
   color: #fff;
 }
+
+.qm-downloads.has-dl .qm-ic {
+  color: #7cc4ff;
+}
+
+.qp-sw-cover {
+  flex: none;
+  width: 6.4rem;
+  height: 6.4rem;
+  border-radius: 1rem;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  display: grid;
+  place-items: center;
+  font-size: 3rem;
+  color: var(--text-2);
+}
+
+.qp-sw-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* Trophies Activity Card (self-contained: overlay.html does not load home.css). */
+.qc-img.qc-trophies {
+  overflow: hidden;
+  background: rgba(14, 17, 25, 0.94);
+}
+
+.qct-bg {
+  position: absolute;
+  inset: -12%;
+  background-size: cover;
+  background-position: center;
+  filter: blur(1.8rem) saturate(1.25) brightness(0.42);
+  opacity: 0.72;
+}
+
+.qct-body {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 2.2rem 2.4rem 1.8rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(180deg, rgba(10, 12, 18, 0.25) 0%, rgba(10, 12, 18, 0.78) 100%);
+}
+
+.qct-top {
+  display: flex;
+  align-items: baseline;
+  gap: 1.2rem;
+}
+
+.qct-icon {
+  display: inline-grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.9);
+  align-self: center;
+}
+
+.qct-icon svg {
+  width: 3rem;
+  height: 3rem;
+}
+
+.qct-pct {
+  font-size: 4.4rem;
+  font-weight: 300;
+  color: #fff;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.qct-earned {
+  margin-left: auto;
+  font-size: 2.1rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.82);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qct-bar {
+  height: 0.6rem;
+  border-radius: 99rem;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+.qct-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #e8edf5, #ffffff);
+}
+
+.qct-tiers {
+  display: inline-flex;
+  align-items: center;
+  gap: 1.6rem;
+}
+
+.qc-trophies .tr-tier {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.qc-trophies .tr-tier b {
+  font-size: 2.1rem;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.94);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.qc-trophies .tr-grade {
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  display: inline-grid;
+  place-items: center;
+}
+
+.qc-trophies .tr-grade img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.qc-trophies .tr-grade-svg svg {
+  width: 88%;
+  height: 88%;
+}
+
+.tr-grade-platinum { color: #d5ecff; }
+.tr-grade-gold { color: #f0be5b; }
+.tr-grade-silver { color: #cfd6df; }
+.tr-grade-bronze { color: #d48c57; }
+.tr-grade-hidden { color: rgba(255, 255, 255, 0.55); }
 
 .qm-hints {
   position: absolute;
@@ -2524,9 +2670,12 @@ html.font-sst .gamebase .qp-section {
    quickmenu.js) flattens it to rgb(18,20,26) and dims everything but that row
    to 47% in 0.15 s (from a PS5 video). */
 .qm-panel {
-  border-radius: 1.2rem;
+  border-radius: 1.6rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
   background: var(--light-mat);
-  box-shadow: 0 2rem 6rem rgba(0, 0, 0, 0.55), inset 0 0 0 200rem rgba(18, 20, 26, 0);
+  backdrop-filter: blur(2.2rem) saturate(1.18);
+  -webkit-backdrop-filter: blur(2.2rem) saturate(1.18);
+  box-shadow: 0 2rem 6rem rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 0 0 200rem rgba(18, 20, 26, 0);
   transition: box-shadow 0.1s linear;
 }
 

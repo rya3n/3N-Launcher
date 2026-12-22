@@ -12,6 +12,7 @@ import { api, on } from '../state.js';
 import { sfx } from '../sound.js';
 import { mouseActive } from '../input.js';
 import { mountOverlay, FocusList } from './overlay.js';
+import { renderHints } from './glyphs.js';
 import { t } from '../i18n.js';
 
 const fmtClock = (ms) => {
@@ -38,6 +39,8 @@ export function openCaptureBar({ capture, navigate, onClosed }) {
   const shot = btn('screenshot');
   const rec = btn('record');
   const opts = h('button', { class: 'cb-btn cb-opt fx', dataset: { id: 'options' }, html: icon('sliders') });
+  const hints = h('div', { class: 'cb-hints' });
+  renderHints(hints, [['confirm', 'Select'], ['back', 'Close']]);
   const items = [thumb, clip, shot, rec, opts];
 
   const root = h(
@@ -48,12 +51,14 @@ export function openCaptureBar({ capture, navigate, onClosed }) {
       { class: 'cb-band' },
       h('div', { class: 'cb-left' }, thumb),
       h('div', { class: 'cb-center' }, h('div', { class: 'cb-row' }, clip, shot, rec), label),
-      h('div', { class: 'cb-right' }, opts)
+      h('div', { class: 'cb-right' }, opts),
+      hints
     ),
     status
   );
 
   const ready = () => st.status === 'ready';
+  const shotReady = () => ready() || st.nativeScreenshot !== false;
   const labels = () => ({
     thumb: latest ? t('Media Gallery') : t('No captures yet'),
     clip: t('Save Recent Gameplay'),
@@ -79,14 +84,20 @@ export function openCaptureBar({ capture, navigate, onClosed }) {
       rec.innerHTML = icon(wantRec);
     }
     rec.classList.toggle('recording', !!st.recording);
-    for (const b of [clip, shot, rec]) b.classList.toggle('disabled', !ready());
     clip.classList.toggle('disabled', !ready() || !st.replay);
+    shot.classList.toggle('disabled', !shotReady());
+    rec.classList.toggle('disabled', !ready());
     updateLabel();
+    const cur = nav.current;
+    const curId = cur === thumb ? 'thumb' : cur && cur.dataset.id;
     let msg = '';
     if (st.status === 'starting') msg = t('Starting OBS…');
-    else if (st.status !== 'ready') msg = t(st.error || 'Recording is not available.');
-    else if (!st.replay) msg = t('Getting the replay buffer ready…');
-    else if (!st.hooked) msg = t('OBS can’t see the game yet. Some games block capture tools.');
+    else if (st.status !== 'ready') {
+      if (curId === 'clip' || curId === 'record') {
+        msg = t(st.error || 'Enable Captures (OBS) in Settings to save clips and record video.');
+      }
+    } else if (!st.replay && curId === 'clip') msg = t('Getting the replay buffer ready…');
+    else if (!st.hooked && (curId === 'clip' || curId === 'record')) msg = t('OBS can’t see the game yet. Some games block capture tools.');
     status.textContent = msg;
     status.classList.toggle('show', !!msg);
   }
@@ -107,7 +118,8 @@ export function openCaptureBar({ capture, navigate, onClosed }) {
     render();
   }
 
-  const nav = new FocusList(items, { index: 1, onChange: () => render() });
+  const defaultIdx = ready() && st.replay ? 1 : 2;
+  const nav = new FocusList(items, { index: defaultIdx, onChange: () => render() });
   items.forEach((el, i) => {
     el.addEventListener('mouseenter', () => mouseActive() && nav.set(i));
     el.addEventListener('click', () => {
@@ -120,7 +132,8 @@ export function openCaptureBar({ capture, navigate, onClosed }) {
   function act(kind) {
     kind === 'screenshot' ? sfx.screenshot() : sfx.select();
     ctl.close();
-    setTimeout(() => api.captureAction(kind).catch(() => sfx.error()), 120);
+    const delay = kind === 'screenshot' ? 320 : 120;
+    setTimeout(() => api.captureAction(kind).catch(() => sfx.error()), delay);
   }
 
   function choose() {

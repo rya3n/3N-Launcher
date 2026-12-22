@@ -12,6 +12,7 @@ import { prepareBackgroundLight } from './ui/ps5light.js';
 import { applyAppearance } from './appearance.js';
 import { topOverlay, initFocusWave } from './ui/overlay.js';
 import { arriveFromGame } from './ui/gameactions.js';
+import { openAchievements } from './ui/achievements.js';
 import { initToasts, padStatus, holdProgress, releaseProgress } from './ui/toast.js';
 import { watchFocusRings, pressRing } from './ui/focusfx.js';
 import { HomeView } from './views/home.js';
@@ -493,6 +494,15 @@ async function main() {
     else if (nav.view === 'search') {
       router.home();
       router.openSearch();
+    } else if (nav.view === 'trophies') {
+      const targetId = (nav.params && nav.params.id) || gameId;
+      const g = targetId ? state.games.find((x) => x.id === targetId) : null;
+      if (g) {
+        if (!router.current || router.current.name !== 'home') router.home({ focusGame: g.id });
+        openAchievements(g);
+      } else {
+        router.home({ focusGame: gameId });
+      }
     } else {
       // Views opened from a game (Media Gallery, Downloads…): Back leads home.
       if ((nav.view === 'gallery' || nav.view === 'downloads') && router.current && router.current.name !== nav.view) router.home();

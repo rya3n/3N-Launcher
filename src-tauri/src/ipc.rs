@@ -862,8 +862,9 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                     capture_saved(&app, json!({ "kind": "clip", "title": "Recent gameplay saved", "game": game, "image": c["thumbUrl"], "url": c["url"] }));
                 }),
                 "screenshot" => obs::screenshot(&app).await.inspect(|c| {
-                    capture_note(&app, json!({ "title": "Screenshot saved", "body": game, "image": c["url"], "icon": "camera" }));
-                    capture_saved(&app, json!({ "kind": "screenshot", "title": "Screenshot saved", "game": game, "image": c["url"], "url": c["url"] }));
+                    let shot_game = c["game"].as_str().filter(|s| !s.is_empty()).unwrap_or(&game).to_string();
+                    capture_note(&app, json!({ "title": "Screenshot saved", "body": shot_game, "image": c["url"], "icon": "camera" }));
+                    capture_saved(&app, json!({ "kind": "screenshot", "title": "Screenshot saved", "game": shot_game, "image": c["url"], "url": c["url"] }));
                 }),
                 "record" => obs::toggle_recording(&app).await.inspect(|r| {
                     if r["started"] == true {

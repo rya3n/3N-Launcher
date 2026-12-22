@@ -199,7 +199,7 @@ pub fn on_share(app: &AppHandle) {
         return;
     }
     c.last_share.store(now, Ordering::SeqCst);
-    if !truthy(&setting(app, "captureEnabled")) {
+    if setting(app, "captureCreateButton") == false {
         return;
     }
     if overlay::visible(app) {
@@ -209,20 +209,25 @@ pub fn on_share(app: &AppHandle) {
         return;
     }
     let l = launcher(app);
-    if l.monitor.is_empty() {
-        return; // only games are captured
+    if l.monitor.is_empty() && !crate::cloudgaming::any_running() {
+        return; // only games and cloud gaming sessions are captured
     }
-    let info = json!({ "mode": "capture", "running": l.monitor.list(), "capture": obs::public_state(app) });
+    let info = json!({
+        "mode": "capture",
+        "running": l.monitor.list(),
+        "cloudRunning": crate::cloudgaming::running_list(),
+        "capture": obs::public_state(app)
+    });
     let app = app.clone();
     tauri::async_runtime::spawn(async move { overlay::show(&app, info).await });
 }
 
-/// While recording is on, the Create button belongs to the capture menu (the
-/// virtual controller of controller passthrough doesn't pass it on).
+/// While enabled, the Create button belongs to the capture menu (native
+/// screenshots work even without OBS).
 pub fn apply_capture_button(app: &AppHandle) {
     let l = launcher(app);
     // Remembered so a restarted helper gets it again.
-    let on = truthy(&setting(app, "captureEnabled")) && setting(app, "captureCreateButton") != false;
+    let on = setting(app, "captureCreateButton") != false;
     l.system.capture_button.store(on, Ordering::SeqCst);
     let sys = l.system.clone();
     tauri::async_runtime::spawn(async move {

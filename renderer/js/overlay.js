@@ -145,8 +145,8 @@ async function main() {
           navigate: (nav) => api.overlayNavigate(nav),
           onClosed: () => {
             capture = null;
-            // After the closing animation, like the quick menu.
-            captureTimer = setTimeout(() => !quick.ctl && !capture && api.overlayClosed(), 280);
+            // Hide promptly after the closing animation so native screenshots never catch the bar.
+            captureTimer = setTimeout(() => !quick.ctl && !capture && api.overlayClosed(), 40);
           },
         });
       }

@@ -16,6 +16,7 @@ import { openChat } from '../ui/chat.js';
 import { launchGame, PAD_EMULATION as EMULATION, emulationName, controllerModeLabel, padEmulationLabel, pickControllerMode, pickPadEmulation } from '../ui/gameactions.js';
 import { tileArt } from '../ui/tiles.js';
 import { CLOUD_APPS, cloudHeroUrl, continueCloudApp } from '../ui/cloudapps.js';
+import { cachedAchievements, achievementsFor, summarizeTrophies, gradeIconHtml, GRADES } from '../ui/achievements.js';
 import { designArt } from '../appearance.js';
 import { powerOptions } from '../power.js';
 import { renderHints, glyph } from '../ui/glyphs.js';
@@ -112,6 +113,8 @@ const FIXED = new Set(['home', 'game', 'cloud', 'notifications', 'settings', 'po
 // The bar's and the panels' icons are solid, as on the PS5 (icons.js qm*).
 const SOLID = {
   home: 'qmHome',
+  switcher: 'qmSwitcher',
+  downloads: 'qmDownloads',
   library: 'psLibrary',
   bell: 'qmBell',
   party: 'qmParty',
@@ -227,6 +230,7 @@ export class QuickMenu {
       if (this.panelIs('accessories')) this.rebuildPanel();
     });
     on('downloads', () => this.ctl && this.onDownloads());
+    on('achievements', () => this.ctl && !this.panel && this.cardSignature() !== this.cardSig && this.renderCards(false));
     on('capture-saved', () => this.ctl && !this.panel && this.cardSignature() !== this.cardSig && this.renderCards(false));
     on('media', () => this.ctl && this.onMedia());
     on('volume', () => {
@@ -301,10 +305,12 @@ export class QuickMenu {
     return [
       // (Where the Home button is goes along: the wave back to Home starts there.)
       { id: 'home', icon: 'home', label: 'Home', run: () => { const at = this.pointOf('.qm-home .qm-ic'); close(); this.router.home(undefined, at); } },
+      { id: 'switcher', icon: 'switcher', label: 'Switcher', panel: () => this.switcherPanel() },
       g ? { id: 'game', game: g, label: g.name, panel: () => this.gamePanel(g) } : null,
       cloud ? { id: 'cloud', cloud, icon: cloud.id, label: cloud.name, panel: () => this.cloudPanel(cloud) } : null,
       { id: 'library', icon: 'library', label: 'Game Library', run: () => (close(), this.router.open('library')) },
       { id: 'notifications', icon: 'bell', label: 'Notifications', panel: () => this.notificationsPanel() },
+      { id: 'downloads', icon: 'downloads', label: 'Downloads/Uploads', panel: () => this.downloadsPanel() },
       // Friends, Party and Messages in one card, as the PS5's Game Base (id kept from "Party").
       { id: 'party', icon: 'party', label: 'Social', panel: () => this.gameBasePanel() },
       { id: 'search', icon: 'search', label: 'Search', run: () => (close(), this.router.openSearch()) },
@@ -353,6 +359,7 @@ export class QuickMenu {
         h('span', { class: `qm-ic${it.game ? ' qm-game-ic' : ''}`, html: ic }),
         h('span', { class: 'qm-active-dot', 'aria-hidden': 'true' }),
         it.id === 'notifications' ? h('span', { class: 'qm-badge' }) : null,
+        it.id === 'downloads' ? h('span', { class: 'qm-dl-badge' }) : null,
         it.id === 'music' ? h('span', { class: 'qm-eq', html: '<i></i><i></i><i></i>' }) : null,
         it.id === 'party' ? h('span', { class: 'qm-online' }) : null,
         it.id === 'accessories' ? h('span', { class: 'qm-batt', html: '<i></i>' }) : null,
@@ -366,6 +373,7 @@ export class QuickMenu {
     this.barNav = new FocusList(barEls, { index: idx });
     if (this.el) {
       this.updateBadge();
+      this.updateDownloadsIcon();
       this.updateEq();
       this.updatePartyIcon();
       this.applyFocus();
@@ -469,6 +477,27 @@ export class QuickMenu {
         panel: true,
         run: () => this.openPanelById('game'),
       });
+      const ach = cachedAchievements(playing);
+      if (ach && ach.total > 0) {
+        const sum = summarizeTrophies(playing, ach);
+        const recent = sum.items.reduce((best, a) => (a.achieved && !a.synthetic && (!best || a.time > best.time) ? a : best), null);
+        const next = recent || sum.items.find((a) => !a.hidden && !a.synthetic);
+        cards.push({
+          trophies: true,
+          gameId: playing.id,
+          img: artUrl(playing, 'hero') || artUrl(playing, 'banner'),
+          sum,
+          recent,
+          next,
+          cap: 'Trophies',
+          title: next ? next.name : playing.name,
+          sub: sum.known ? `${sum.percent}% · ${sum.unlocked}/${sum.total}` : `–/${sum.total}`,
+          run: () => {
+            this.close();
+            this.router.open('trophies', { id: playing.id });
+          },
+        });
+      }
     }
     const cloud = currentCloudApp();
     if (cloud) {
@@ -513,7 +542,7 @@ export class QuickMenu {
         title: d.name,
         sub: ' ',
         panel: true,
-        run: () => this.openPanelById('notifications'),
+        run: () => this.openPanelById('downloads'),
       });
     }
     const m = sys.media;
@@ -571,14 +600,15 @@ export class QuickMenu {
       panel: true,
       run: () => this.openPanelById('notifications'),
     });
-    return cards.slice(0, 4);
+    return cards.slice(0, 5);
   }
 
   /** What a card shows: the same means its element can stay as it is. */
   cardSig1(c) {
     const st = party.state;
     const who = c.party && st && st.members ? st.members.map((m) => `${m.id}${m.speaking ? '*' : ''}`).join(',') : '';
-    return [c.media ? 'media' : c.party ? 'party' : c.download ? `dl${c.download}` : c.capture ? 'capture' : c.cloud ? `cloud${c.cloud}` : c.playing ? 'playing' : 'card', c.cap, c.title, c.sub, c.img, c.logo, c.tile ? c.tile.id : '', c.icon, c.media ? sys.art || '' : '', who].join('\u0001');
+    const kind = c.trophies ? `tr${c.gameId}|${c.sum.unlocked}/${c.sum.total}|${c.sum.percent}|${c.next?.id || ''}` : c.media ? 'media' : c.party ? 'party' : c.download ? `dl${c.download}` : c.capture ? 'capture' : c.cloud ? `cloud${c.cloud}` : c.playing ? 'playing' : 'card';
+    return [kind, c.cap, c.title, c.sub, c.img, c.logo, c.tile ? c.tile.id : '', c.icon, c.media ? sys.art || '' : '', who].join('\u0001');
   }
 
   renderCards(animate) {
@@ -606,7 +636,18 @@ export class QuickMenu {
         return kept;
       }
       let img;
-      if (c.party) {
+      if (c.trophies) {
+        const sum = c.sum;
+        const tiers = GRADES.filter((gr) => gr !== 'platinum' || sum.counts.platinum > 0)
+          .map((gr) => `<span class="tr-tier tr-t-${gr}">${gradeIconHtml(gr)}<b>${sum.counts[gr] || 0}</b></span>`)
+          .join('');
+        img = h(
+          'div',
+          { class: 'qc-img qc-trophies' },
+          c.img ? h('div', { class: 'qct-bg', style: { backgroundImage: `url("${c.img}")` } }) : null,
+          h('div', { class: 'qct-body', html: `<div class="qct-top"><span class="qct-icon">${icon('trophy')}</span><span class="qct-pct">${sum.known ? `${sum.percent}%` : '–'}</span><span class="qct-earned">${sum.known ? `${sum.unlocked}/${sum.total}` : `–/${sum.total}`}</span></div><div class="qct-bar"><i style="width:${sum.known ? sum.percent : 0}%"></i></div><div class="tr-tiers qct-tiers">${tiers}</div>` })
+        );
+      } else if (c.party) {
         const st = party.state;
         img = h(
           'div',
@@ -641,7 +682,7 @@ export class QuickMenu {
       const el = h(
         'button',
         {
-          class: `qm-card fx${c.media ? ' media' : ''}${c.playing ? ' playing' : ''}${c.download ? ' download' : ''}${c.capture ? ' capture' : ''}${animate ? ' anim' : ''}`,
+          class: `qm-card fx${c.trophies ? ' trophies' : ''}${c.media ? ' media' : ''}${c.playing ? ' playing' : ''}${c.download ? ' download' : ''}${c.capture ? ' capture' : ''}${animate ? ' anim' : ''}`,
           style: { animationDelay: `${(0.06 + i * 0.05 - lag).toFixed(3)}s` },
           onmouseenter: () => mouseActive() && at() >= 0 && this.focus('cards', at(), true),
           onclick: () => at() >= 0 && this.activateCard(at()),
@@ -689,9 +730,10 @@ export class QuickMenu {
   }
 
   onDownloads() {
+    this.updateDownloadsIcon();
     if (!this.panel && this.cardSignature() !== this.cardSig) this.renderCards(false);
     else this.paintDownloadCard();
-    if (this.panelIs('notifications')) {
+    if (this.panelIs('notifications') || this.panelIs('downloads')) {
       const ids = activeDownloads().map((d) => d.appid).join(',');
       if (ids !== this.panel.dlIds) this.rebuildPanel();
       else this.panel.nav.els.forEach((el) => this.renderRow(el));
@@ -701,8 +743,11 @@ export class QuickMenu {
   cardSignature() {
     const m = sys.media;
     const st = party.state;
+    const g = currentGame();
+    const ach = g ? cachedAchievements(g) : null;
+    const trSig = ach ? `${ach.unlocked ?? ''}/${ach.total ?? ''}|${ach.known ? 1 : 0}` : '';
     const p = inCall() ? `${st.channel.id}|${st.members.map((x) => `${x.id}${x.speaking ? '*' : ''}`).join(',')}` : 'no-party';
-    return (currentGame()?.id || '') + '|' + (currentCloudApp()?.id || '') + '|' + (m && m.active ? `${m.app}|${m.key}|${m.status}|${sys.artKey}` : 'none') + '|' + p + '|' + activeDownloads().map((d) => d.appid).join(',') + '|' + (state.lastCapture ? state.lastCapture.time : '');
+    return (g?.id || '') + '|' + (currentCloudApp()?.id || '') + '|' + trSig + '|' + (m && m.active ? `${m.app}|${m.key}|${m.status}|${sys.artKey}` : 'none') + '|' + p + '|' + activeDownloads().map((d) => d.appid).join(',') + '|' + (state.lastCapture ? state.lastCapture.time : '');
   }
 
   /** quiet: no sound (prewarm). */
@@ -791,8 +836,15 @@ export class QuickMenu {
       },
     });
     this.updateBadge();
+    this.updateDownloadsIcon();
     this.updateEq();
     this.updatePartyIcon();
+    const playingNow = currentGame();
+    if (playingNow) {
+      achievementsFor(playingNow)
+        .then(() => this.ctl && !this.panel && this.cardSignature() !== this.cardSig && this.renderCards(false))
+        .catch(() => {});
+    }
     emit('clock');
     this.applyFocus();
   }
@@ -841,6 +893,18 @@ export class QuickMenu {
     const n = state.notifications.filter((x) => !x.read).length;
     b.textContent = n ? String(n) : '';
     b.style.display = n ? '' : 'none';
+  }
+
+  updateDownloadsIcon() {
+    const btn = this.el && this.el.querySelector('.qm-downloads');
+    if (!btn) return;
+    const n = activeDownloads().length;
+    btn.classList.toggle('has-dl', n > 0);
+    const b = btn.querySelector('.qm-dl-badge');
+    if (b) {
+      b.textContent = n ? String(n) : '';
+      b.style.display = n ? '' : 'none';
+    }
   }
 
   updatePartyIcon() {
@@ -1405,6 +1469,15 @@ export class QuickMenu {
     el.classList.toggle('disabled', r.type === 'section' || !!(typeof r.disabled === 'function' ? r.disabled() : r.disabled));
     if (r.type === 'section') {
       put(`<span class="qp-section">${escapeHtml(t(typeof r.label === 'function' ? r.label() : r.label))}</span>`);
+      return;
+    }
+    if (r.type === 'switcher') {
+      const img = r.img;
+      const ic = r.icon || 'gamepad';
+      const sub = typeof r.sub === 'function' ? r.sub() : r.sub;
+      put(
+        `<span class="qp-sw-cover">${img ? `<img src="${escapeHtml(img)}" alt="">` : icon(ic)}</span><span class="qp-text"><span class="qp-label">${escapeHtml(t(typeof r.label === 'function' ? r.label() : r.label))}</span>${sub ? `<span class="qp-sub">${escapeHtml(t(sub))}</span>` : ''}</span>${r.chevron ? `<span class="qp-chev">${icon('chevronRight')}</span>` : ''}`
+      );
       return;
     }
     if (r.type === 'download') {
@@ -2602,6 +2675,97 @@ export class QuickMenu {
             } : null,
           ].filter(Boolean)
         : [],
+    };
+  }
+
+  switcherPanel() {
+    const playing = currentGame();
+    const cloud = currentCloudApp();
+    const games = gamesIn('game').filter(isInstalled);
+    const recent = sortGames(games.filter((g) => lastActive(g) && g !== playing), 'recent').slice(0, 5);
+    const rows = [];
+    if (playing || cloud) {
+      rows.push({ type: 'section', label: 'Playing Now' });
+      if (playing) {
+        rows.push({
+          type: 'switcher',
+          img: gameIconUrl(playing),
+          label: playing.name,
+          sub: () => sessionText(playing),
+          chevron: true,
+          run: () => {
+            this.close();
+            if (!this.overlay) launchGame(playing);
+          },
+        });
+      }
+      if (cloud) {
+        rows.push({
+          type: 'switcher',
+          img: cloudHeroUrl(cloud.id),
+          icon: cloud.id,
+          label: CLOUD_APPS[cloud.id]?.title || cloud.name,
+          sub: () => cloudSessionText(cloud),
+          chevron: true,
+          run: () => {
+            this.close();
+            continueCloudApp(cloud.id);
+          },
+        });
+      }
+    }
+    if (recent.length) {
+      rows.push({ type: 'section', label: 'Recent Games' });
+      for (const g of recent) {
+        rows.push({
+          type: 'switcher',
+          img: gameIconUrl(g),
+          label: g.name,
+          sub: () => t('Last played: {when}', { when: timeAgo(lastActive(g)) }),
+          chevron: true,
+          run: () => {
+            this.close();
+            this.overlay ? this.router.open('hub', { id: g.id }) : launchGame(g);
+          },
+        });
+      }
+    }
+    return {
+      title: 'Switcher',
+      empty: 'No recent games yet.',
+      rows,
+    };
+  }
+
+  downloadsPanel() {
+    const dls = activeDownloads();
+    const rows = dls.map((d) => ({
+      type: 'download',
+      download: () => activeDownloads().find((x) => x.appid === d.appid),
+      run: (el) => {
+        const cur = activeDownloads().find((x) => x.appid === d.appid) || d;
+        return openDownloadMenu(cur, el, {
+          router: this.router,
+          onNavigate: () => this.close(),
+          includeViewDownloads: true,
+          includeGoToGame: true,
+        });
+      },
+    }));
+    rows.push({
+      icon: 'download',
+      label: 'Open Downloads',
+      chevron: true,
+      run: () => {
+        this.close();
+        this.router.open('downloads');
+      },
+    });
+    return {
+      title: 'Downloads/Uploads',
+      empty: 'No downloads in progress.',
+      dlIds: dls.map((d) => d.appid).join(','),
+      rows,
     };
   }
 
