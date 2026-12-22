@@ -194,8 +194,82 @@ pub fn recheck_focus() {
     pass_win_event(winapi::WinEvent::Foreground, 0);
 }
 
+/// True when the launcher window should remain topmost for a launch/download cover.
+pub fn keep_main_topmost(app: &AppHandle) -> bool {
+    let g = &launcher(app).games;
+    g.cover_on.load(Ordering::SeqCst) || g.dl_cover.load(Ordering::SeqCst)
+}
+
+/// True while a game launch cover, watcher, or window handoff is active.
+pub fn launch_in_progress(app: &AppHandle) -> bool {
+    let g = &launcher(app).games;
+    g.cover_on.load(Ordering::SeqCst)
+        || g.launch_watch_id.lock().unwrap().is_some()
+        || g.handoff_id.lock().unwrap().is_some()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn should_suppress_steam_event(
+    guard_active: bool,
+    overlay_visible: bool,
+    was_main_focused: bool,
+    recent_main_focus: bool,
+    has_session: bool,
+    launch_in_progress: bool,
+    idle_ms: u64,
+    is_large_window: bool,
+) -> bool {
+    if guard_active || overlay_visible {
+        return true;
+    }
+    !launch_in_progress
+        && is_large_window
+        && idle_ms >= 600
+        && (was_main_focused || recent_main_focus || has_session)
+}
+
 fn on_win_event(kind: winapi::WinEvent, hwnd: isize) {
     let Some(app) = APP.get() else { return };
+    if matches!(kind, winapi::WinEvent::Foreground | winapi::WinEvent::MinimizeEnd)
+        && hwnd != 0
+        && winapi::is_steam_client_window(hwnd)
+    {
+        let guard_active = controller::steam_guard_active(app);
+        let ov_vis = overlay::visible(app);
+        let was_main = launcher(app).games.main_focused.load(Ordering::SeqCst);
+        let recent = recently_focused_main(app, 600);
+        let has_sess = !launcher(app).monitor.is_empty() || crate::cloudgaming::any_running();
+        let launching = launch_in_progress(app);
+        let idle = winapi::last_input_idle_ms();
+        let large = winapi::window_rect(hwnd).is_some_and(|(_, _, w, ht)| w >= 650 && ht >= 420);
+        if should_suppress_steam_event(guard_active, ov_vis, was_main, recent, has_sess, launching, idle, large) {
+            winapi::minimize_steam_window(hwnd);
+            if ov_vis {
+                winapi::move_top(overlay::hwnd(app));
+            } else if was_main || recent || !has_sess {
+                winapi::move_top(main_hwnd(app));
+                let a = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    if !main_focused(&a) && !overlay::visible(&a) {
+                        show_launcher(&a, None).await;
+                    }
+                });
+                return;
+            } else {
+                let a = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let fg = winapi::foreground_hwnd();
+                    if fg == hwnd || (fg != 0 && winapi::is_steam_client_window(fg)) {
+                        if let Some(gh) = overlay::active_session_hwnd(&a) {
+                            let sys = launcher(&a).system.clone();
+                            let _ = sys.focus_window(gh).await;
+                        }
+                    }
+                });
+                return;
+            }
+        }
+    }
     update_occlusion(app);
     match kind {
         winapi::WinEvent::Foreground => {
@@ -1460,5 +1534,15 @@ mod tests {
         assert!(!should_restore_on_exit(false, false, false));
         assert!(!should_restore_on_exit(true, true, false));
         assert!(!should_restore_on_exit(true, false, true));
+    }
+
+    #[test]
+    fn steam_win_event_suppression_blocks_controller_popups_but_allows_manual_switch() {
+        assert!(should_suppress_steam_event(true, false, false, false, false, true, 0, false));
+        assert!(should_suppress_steam_event(false, true, false, false, false, true, 0, false));
+        assert!(should_suppress_steam_event(false, false, true, false, false, false, 800, true));
+        assert!(!should_suppress_steam_event(false, false, true, true, true, false, 100, true));
+        assert!(!should_suppress_steam_event(false, false, true, true, true, true, 1000, true));
+        assert!(!should_suppress_steam_event(false, false, true, true, true, false, 1000, false));
     }
 }

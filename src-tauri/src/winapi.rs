@@ -324,17 +324,29 @@ pub fn minimize_quietly(h: isize) {
 }
 
 /// Minimize a Steam client window (main desktop or Big Picture) without
-/// activating it, falling back to a posted `WM_SYSCOMMAND/SC_MINIMIZE` because
-/// Chromium/CEF windows sometimes ignore `ShowWindowAsync` alone.
+/// activating it. Pushes the window to `HWND_BOTTOM` asynchronously first so
+/// DWM hides it immediately even when `steamwebhelper.exe` is throttled in
+/// EcoQoS efficiency mode, then follows up with `ShowWindowAsync` and a posted
+/// `WM_SYSCOMMAND/SC_MINIMIZE`.
 pub fn minimize_steam_window(h: isize) {
     use windows::Win32::Foundation::{LPARAM, WPARAM};
     use windows::Win32::UI::WindowsAndMessaging::{
-        PostMessageW, ShowWindowAsync, SC_MINIMIZE, SW_SHOWMINNOACTIVE, WM_SYSCOMMAND,
+        PostMessageW, ShowWindowAsync, HWND_BOTTOM, SC_MINIMIZE, SWP_ASYNCWINDOWPOS,
+        SW_SHOWMINNOACTIVE, WM_SYSCOMMAND,
     };
     if h == 0 || !is_window(h) || is_iconic(h) {
         return;
     }
     unsafe {
+        let _ = SetWindowPos(
+            hwnd(h),
+            Some(HWND_BOTTOM),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+        );
         let _ = ShowWindowAsync(hwnd(h), SW_SHOWMINNOACTIVE);
         let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
     }
@@ -988,10 +1000,66 @@ pub fn steam_client_windows() -> Vec<isize> {
     out
 }
 
+/// Fast O(1) lookup of a process's executable filename (e.g. `"steamwebhelper.exe"`).
+pub fn process_exe_name(pid: u32) -> Option<String> {
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    if pid == 0 {
+        return None;
+    }
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            h,
+            PROCESS_NAME_FORMAT(0),
+            PWSTR(buf.as_mut_ptr()),
+            &mut len,
+        )
+        .is_ok();
+        let _ = CloseHandle(h);
+        if !ok || len == 0 {
+            return None;
+        }
+        let full = String::from_utf16_lossy(&buf[..len as usize]);
+        full.rsplit(['\\', '/']).next().map(str::to_string)
+    }
+}
+
 /// True when `h` belongs to `steam.exe` or `steamwebhelper.exe`.
 pub fn is_steam_client_window(h: isize) -> bool {
     let pid = window_pid(h);
-    pid != 0 && steam_client_pids().contains(&pid)
+    pid != 0 && process_exe_name(pid).is_some_and(|n| is_steam_client_exe(&n))
+}
+
+/// Milliseconds since the last keyboard or mouse input event (note: raw HID
+/// gamepad presses do not reset Windows' `GetLastInputInfo`).
+pub fn last_input_idle_ms() -> u64 {
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    #[repr(C)]
+    struct LastInputInfo {
+        cb_size: u32,
+        dw_time: u32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetLastInputInfo(plii: *mut LastInputInfo) -> i32;
+    }
+    let mut info = LastInputInfo {
+        cb_size: std::mem::size_of::<LastInputInfo>() as u32,
+        dw_time: 0,
+    };
+    unsafe {
+        if GetLastInputInfo(&mut info) == 0 {
+            return 0;
+        }
+        GetTickCount().wrapping_sub(info.dw_time) as u64
+    }
 }
 
 /// True when `h` has the `WS_EX_TOPMOST` extended window style.
@@ -1047,5 +1115,8 @@ mod tests {
         assert!(!is_topmost(0));
         place_below_topmost(0);
         minimize_steam_window(0);
+        assert!(process_exe_name(0).is_none());
+        assert!(process_exe_name(std::process::id()).is_some());
+        let _ = last_input_idle_ms();
     }
 }

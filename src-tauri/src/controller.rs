@@ -35,6 +35,7 @@ pub struct ControllerState {
     last_share: AtomicI64,
     last_mute_btn: AtomicI64,
     steam_guard_gen: AtomicU64,
+    steam_guard_until: AtomicI64,
     dualsense: Mutex<Value>,
     ds4_pads: Mutex<Vec<Value>>,
 }
@@ -205,15 +206,29 @@ enum SteamGuardTarget {
     Game(Option<isize>),
 }
 
+/// True while a recent PS/Guide press is actively shielding against Steam popups.
+pub fn steam_guard_active(app: &AppHandle) -> bool {
+    now_ms() <= launcher(app).controller.steam_guard_until.load(Ordering::SeqCst)
+}
+
 /// Suppresses Steam desktop / Big Picture popups triggered by the PS/Guide button
-/// for ~2 s after a press, keeping focus on the launcher or active game.
+/// for ~2.1 s after a press, keeping focus on the launcher or active game.
 fn spawn_steam_popup_guard(app: AppHandle, target: SteamGuardTarget) {
-    let gen = launcher(&app).controller.steam_guard_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let c = &launcher(&app).controller;
+    let gen = c.steam_guard_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    c.steam_guard_until.store(now_ms() + 2500, Ordering::SeqCst);
     let game_hwnd = match target {
         SteamGuardTarget::Game(h) => h,
         SteamGuardTarget::Launcher => None,
     };
     let is_launcher = matches!(target, SteamGuardTarget::Launcher);
+    let main_h = if is_launcher { games::main_hwnd(&app) } else { 0 };
+
+    // Briefly hold the launcher topmost so Steam restores behind it instead of flashing on top.
+    if is_launcher && main_h != 0 {
+        crate::winapi::set_topmost(main_h, true);
+        crate::winapi::move_top(main_h);
+    }
 
     // Immediate pass before Steam finishes raising its window.
     for sh in crate::winapi::steam_client_windows() {
@@ -223,14 +238,28 @@ fn spawn_steam_popup_guard(app: AppHandle, target: SteamGuardTarget) {
     }
 
     tauri::async_runtime::spawn(async move {
-        for tick in 0..34u32 {
+        let mut released_topmost = !(is_launcher && main_h != 0);
+        let release_topmost = |a: &AppHandle, flag: &mut bool| {
+            if !*flag {
+                *flag = true;
+                if launcher(a).controller.steam_guard_gen.load(Ordering::SeqCst) == gen
+                    && !games::keep_main_topmost(a)
+                {
+                    crate::winapi::set_topmost(main_h, false);
+                }
+            }
+        };
+
+        for tick in 0..56u32 {
             if tick > 0 {
-                tokio::time::sleep(Duration::from_millis(60)).await;
+                let delay = if tick <= 30 { 20 } else { 60 };
+                tokio::time::sleep(Duration::from_millis(delay)).await;
             }
             if launcher(&app).controller.steam_guard_gen.load(Ordering::SeqCst) != gen {
                 return;
             }
             if is_launcher && overlay::visible(&app) {
+                release_topmost(&app, &mut released_topmost);
                 return;
             }
             let mut popped = false;
@@ -254,7 +283,11 @@ fn spawn_steam_popup_guard(app: AppHandle, target: SteamGuardTarget) {
                     }
                 }
             }
+            if tick == 35 {
+                release_topmost(&app, &mut released_topmost);
+            }
         }
+        release_topmost(&app, &mut released_topmost);
     });
 }
 

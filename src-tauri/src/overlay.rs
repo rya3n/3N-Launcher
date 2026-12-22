@@ -475,7 +475,13 @@ pub async fn show(app: &AppHandle, info: Value) {
     tauri::async_runtime::spawn(async move {
         let mut ticks = 0u32;
         loop {
-            let sleep_ms = if ticks < 35 { 60 } else { 350 };
+            let sleep_ms = if ticks < 25 {
+                25
+            } else if ticks < 45 {
+                80
+            } else {
+                350
+            };
             ticks = ticks.saturating_add(1);
             tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
             let l = launcher(&app);
