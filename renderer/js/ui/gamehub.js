@@ -21,7 +21,7 @@ import { t, language } from '../i18n.js';
 import { ACTIVE, statusText, progressOf, fmtLeft, fmtSpeed, startUpdate, startInstall, pulsing, downloadButtonMeta, ownedCopiesOf, storeMeta } from './downloads.js';
 import { ExploreHub } from './explore.js';
 import { hasAchievements, cachedAchievements, achievementsFor, trophyBoxHtml, trophyCardHtml, openAchievements } from './achievements.js';
-import { CLOUD_APPS, launchCloudApp, continueCloudApp, cloudAppOptions } from './cloudapps.js';
+import { CLOUD_APPS, cloudLogoEl, launchCloudApp, continueCloudApp, cloudAppOptions } from './cloudapps.js';
 
 /*
  * Game logos are decoded before they go on screen. A picture the page shows
@@ -416,10 +416,14 @@ export class HubPanel {
       { icon: 'more', round: true, label: 'Options', run: (el) => cloudAppOptions(kind, el) },
     ];
     this.main.append(
-      h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t(info.title) })),
-      h('div', { class: 'hub-desc', text: t(info.desc) }),
-      running ? h('div', { class: 'hub-stats' }, h('div', { class: 'pill running', html: `<i class="dot"></i>${escapeHtml(t('Running'))}` })) : null
+      h('div', { class: 'hub-logo-wrap' }, cloudLogoEl(kind)),
+      h('div', { class: 'hub-desc', text: t(info.desc) })
     );
+    if (running) {
+      this.main.append(
+        h('div', { class: 'hub-stats' }, h('div', { class: 'pill running', html: `<i class="dot"></i>${escapeHtml(t('Running'))}` }))
+      );
+    }
   }
 
   /** Explore: no buttons or cards, its widgets instead (ui/explore.js). */

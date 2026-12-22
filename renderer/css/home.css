@@ -1027,6 +1027,51 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
   height: 54.5%;
 }
 
+/* Official brand lockup for cloud gaming apps (Xbox Cloud Gaming / GeForce NOW) */
+.cloud-hub-logo {
+  display: flex;
+  align-items: center;
+  gap: 2.6rem;
+  max-width: 100%;
+  filter: drop-shadow(0 0.6rem 2rem rgba(0, 0, 0, 0.58));
+}
+
+.cloud-brand-mark {
+  flex: none;
+  width: 11.2rem;
+  height: 11.2rem;
+  border-radius: 2.3rem;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1.4rem 3.4rem rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.cloud-brand-mark svg {
+  width: 66%;
+  height: 66%;
+}
+
+.cloud-hub-xcloud .cloud-brand-mark {
+  background: linear-gradient(145deg, #169c16 0%, #107c10 56%, #0b5a0b 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.cloud-hub-geforcenow .cloud-brand-mark {
+  background: linear-gradient(145deg, #1b2412 0%, #11160c 58%, #090c07 100%);
+  border: 1.5px solid rgba(118, 185, 0, 0.5);
+  color: #76b900;
+}
+
+.cloud-brand-text {
+  font-size: 5.4rem;
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.015em;
+  color: #f5f7f6;
+  text-shadow: 0 0.4rem 2.2rem rgba(0, 0, 0, 0.65);
+}
+
 /* ------------------------------------------------------------------ */
 /* PS5 game screen on Home: just the logo with Play and … under it.     */
 /* The activity cards only appear once you move down past Play, and a   */
