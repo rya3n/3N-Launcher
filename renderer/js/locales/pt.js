@@ -1786,4 +1786,11 @@ export default {
   "Close App": "Fechar aplicativo",
   "Running": "Em execução",
   "Can’t switch to {name}.": "Não foi possível voltar para {name}.",
+  "Nintendo 64 (Recompiled)": "Nintendo 64 (Recompilados)",
+  "Xbox 360 / HD (Recompiled)": "Xbox 360 / HD (Recompilados)",
+  "Welcome Back to 3N Launcher": "Bem-vindo de volta ao 3N Launcher",
+  "3N Launcher {v}": "3N Launcher {v}",
+  "Enjoying 3N Launcher?": "Curtindo o 3N Launcher?",
+  "3N Launcher is free and open source. Leaving a star on GitHub helps others find it.": "O 3N Launcher é gratuito e de código aberto. Deixar uma estrela no GitHub ajuda outras pessoas a encontrá-lo.",
+  "Based on PS5 Game Launcher (AGPL-3.0). Game artwork and details are provided by Steam and (optionally) SteamGridDB. This launcher is not affiliated with Sony Interactive Entertainment or Valve.": "Baseado no PS5 Game Launcher (AGPL-3.0). As imagens e os detalhes dos jogos vêm da Steam e (opcionalmente) do SteamGridDB. Este launcher não tem afiliação com a Sony Interactive Entertainment nem com a Valve.",
 };

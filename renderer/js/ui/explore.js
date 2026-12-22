@@ -325,7 +325,7 @@ export class ExploreHub {
         <span class="ex-title">${escapeHtml(t('What’s New'))}</span>
         <span class="ex-news-ver${waiting ? ' update' : ''}">${escapeHtml(waiting ? `v${latest}` : `v${(entry && entry.version) || v}`)}</span>
       </span>
-      <span class="ex-news-sub">${escapeHtml(waiting ? t('Version {v} is available', { v: latest }) : t('PS5 Game Launcher {v}', { v: (entry && entry.version) || v }))}</span>
+      <span class="ex-news-sub">${escapeHtml(waiting ? t('Version {v} is available', { v: latest }) : t('3N Launcher {v}', { v: (entry && entry.version) || v }))}</span>
       ${listHtml}
       <span class="ex-news-more">${escapeHtml(t(waiting ? 'Get the update' : 'See what changed'))}${icon('chevronRight')}</span>`;
   }

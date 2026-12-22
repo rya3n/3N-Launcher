@@ -66,6 +66,7 @@ pub struct CatalogEntry {
     pub fallback_hero: &'static str,
     pub fallback_capsule: &'static str,
     pub screenshots: &'static [(&'static str, &'static str)],
+    pub is_zip: bool,
     pub auto_fullscreen_class: Option<&'static str>,
     pub auto_fullscreen_title_hint: Option<&'static str>,
 }
@@ -97,49 +98,517 @@ const DKC_SCREENSHOTS: &[(&str, &str)] = &[
     ),
 ];
 
-pub const CATALOG: &[CatalogEntry] = &[CatalogEntry {
-    slug: "donkey-kong-country",
-    name: "Donkey Kong Country",
-    shelf: "snes",
-    platform: "snes",
-    featured: true,
-    developers: &["Rare", "rya3n (Port PC · DKC1Recomp)"],
-    publisher: "Loja 3N",
-    released_pt: "21 de nov. de 1994 (PC: 2026)",
-    released_en: "Nov 21, 1994 (PC: 2026)",
-    released_ms: 785376000000,
-    sgdb_query: "Donkey Kong Country",
-    download_url: "https://github.com/rya3n/donkey-kong-country-pc/releases/download/v0.1.0-beta.2/Donkey.Kong.Country.exe",
-    repo_url: "https://github.com/rya3n/donkey-kong-country-pc",
-    release_url: "https://github.com/rya3n/donkey-kong-country-pc/releases/tag/v0.1.0-beta.2",
-    folder_name: "Donkey Kong Country",
-    exe_name: "Donkey Kong Country.exe",
-    download_size: 5_122_560,
-    disk_size: 5_122_560,
-    genres_pt: "Plataforma, Aventura, Ação",
-    genres_en: "Platformer, Adventure, Action",
-    short_pt: "King K. Rool e os Kremlings roubaram o estoque de bananas da Ilha Donkey Kong! Encare selvas, minas, recifes e geleiras com Donkey e Diddy Kong nesta edição recompilada nativamente para PC e totalmente traduzida para português.",
-    short_en: "King K. Rool and the Kremlings stole the banana hoard from Donkey Kong Island! Brave jungles, mines, reefs, and glaciers with Donkey and Diddy Kong in this natively recompiled PC edition fully translated into Brazilian Portuguese.",
-    about_pt: "# A aventura clássica, agora nativa para PC\nUm dos maiores clássicos de plataforma de todos os tempos retorna como um port nativo para Windows. Quando o temido King K. Rool e sua tropa de Kremlings invadem a Ilha Donkey Kong e roubam todo o estoque de bananas, cabe a Donkey Kong e Diddy Kong recuperar o tesouro.\n\nAlterne a qualquer momento entre a força de Donkey Kong e a agilidade de Diddy Kong para superar fases icônicas — das trilhas da selva às corridas alucinantes em carrinhos de mina, cavernas submersas e montanhas congeladas — até o confronto final no convés do Gang-Plank Galleon.\n\n# Principais destaques\nExplore 6 mundos repletos de fases secretas, salas de bônus e as letras K-O-N-G.\nConte com a ajuda dos amigos animais: Rambi, Expresso, Enguarde, Winky e Squawks.\nTrilha sonora lendária e jogabilidade fiel ao Super Nintendo original.\n\n# Edição PC (Recompilado)\nExecutável nativo para Windows x64 recompilado a partir do projeto DKC1Recomp, com tradução completa para Português do Brasil, áudio ajustado, suporte direto a controles DualShock 4 e XInput (Xbox), salvamento local na cabana da Candy e alternância entre tela cheia (F11) e proporção 4:3 ou preencher (F6).\n\n# Requisito para jogar\nO executável não inclui a ROM original. Coloque sua própria cópia sem cabeçalho de Donkey Kong Country (USA) (Rev 1).sfc na pasta do jogo para abrir direto, ou selecione o arquivo na janela do jogo.",
-    about_en: "# The Classic Adventure, Now Native on PC\nOne of the greatest platforming classics of all time returns as a native Windows port. When the feared King K. Rool and his Kremling army raid Donkey Kong Island and steal the entire banana hoard, Donkey Kong and Diddy Kong must embark on an island-spanning journey to take it back.\n\nSwap on the fly between Donkey Kong's strength and Diddy Kong's agility across iconic stages — from lush jungle trails to blistering mine cart runs, sunken coral reefs, and icy peaks — all the way to the final showdown aboard Gang-Plank Galleon.\n\n# Key Highlights\nExplore 6 worlds packed with secret stages, bonus rooms, and hidden K-O-N-G letters.\nTeam up with animal buddies: Rambi, Expresso, Enguarde, Winky, and Squawks.\nLegendary soundtrack and gameplay faithful to the original Super Nintendo release.\n\n# PC Edition (Recompiled)\nNative Windows x64 executable recompiled from the public DKC1Recomp project, featuring a complete Brazilian Portuguese translation, tuned audio, direct DualShock 4 and XInput (Xbox) controller support, local saving at Candy's Save Point, and instant fullscreen (F11) and 4:3 / stretch (F6) toggles.\n\n# Requirement\nThe executable does not include the original ROM. Place your own headerless copy of Donkey Kong Country (USA) (Rev 1).sfc in the game folder to launch directly, or select the file in the game window.",
-    features_pt: "Um jogador, Port nativo para PC (Windows x64), Suporte completo a controle (Xbox / DualShock 4), Tela cheia e proporção 4:3, Salvamento local, Tradução completa em Português (Brasil)",
-    features_en: "Single-player, Native PC port (Windows x64), Full controller support (Xbox / DualShock 4), Fullscreen & 4:3 aspect toggle, Local saves, Full Brazilian Portuguese translation",
-    legal_pt: "Port nativo independente para PC baseado no projeto DKC1Recomp (uso não comercial). Donkey Kong Country é marca de Nintendo / Rare.",
-    legal_en: "Independent native PC port based on the DKC1Recomp project (non-commercial use). Donkey Kong Country is a trademark of Nintendo / Rare.",
-    minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 2.0 GHz ou superior\nMemória: 512 MB de RAM\nPlaca de vídeo: Compatível com DirectX / OpenGL\nArmazenamento: 15 MB de espaço disponível\nControle: Teclado, XInput (Xbox) ou DualShock 4",
-    minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 2.0 GHz or better\nMemory: 512 MB RAM\nGraphics: DirectX / OpenGL compatible GPU\nStorage: 15 MB available space\nInput: Keyboard, XInput (Xbox), or DualShock 4",
-    recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Quad-core 2.5 GHz ou superior\nMemória: 2 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 50 MB de espaço disponível\nControle: DualSense, DualShock 4 ou Controle Xbox",
-    recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Quad-core 2.5 GHz or better\nMemory: 2 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 50 MB available space\nInput: DualSense, DualShock 4, or Xbox Controller",
-    languages_pt: "Interface e legendas:\nPortuguês (Brasil) — Tradução completa (menus, diálogos, dicas e créditos)\nInglês (original)",
-    languages_en: "Interface and subtitles:\nPortuguese (Brazil) — Full translation (menus, dialogues, hints, and credits)\nEnglish (original)",
-    controller: "full",
-    fallback_wide: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
-    fallback_hero: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/cabana-de-salvamento.webp",
-    fallback_capsule: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
-    screenshots: DKC_SCREENSHOTS,
-    auto_fullscreen_class: Some("DkcRev1ExperimentalWindow"),
-    auto_fullscreen_title_hint: Some("F11"),
-}];
+const SMW_SCREENSHOTS: &[(&str, &str)] = &[
+    (
+        "https://mario.wiki.gallery/images/0/0c/Donut_Plains_1.png",
+        "https://mario.wiki.gallery/images/0/0c/Donut_Plains_1.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/0/02/BowserSMW.png",
+        "https://mario.wiki.gallery/images/0/02/BowserSMW.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/a/ac/Blue_Switch_Palace.png",
+        "https://mario.wiki.gallery/images/a/ac/Blue_Switch_Palace.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/6/6f/Big_Hothead_and_Lil%27_Sparky.png",
+        "https://mario.wiki.gallery/images/6/6f/Big_Hothead_and_Lil%27_Sparky.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/5/52/1-Up_Chamber.png",
+        "https://mario.wiki.gallery/images/5/52/1-Up_Chamber.png",
+    ),
+];
+
+const ALTTP_SCREENSHOTS: &[(&str, &str)] = &[
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/1/12/ALttP_Hyrule_Castle.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/1/12/ALttP_Hyrule_Castle.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/6/6d/Agahnim_Fight.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/6/6d/Agahnim_Fight.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/a/ac/ALttP_Castle_Dungeon.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/a/ac/ALttP_Castle_Dungeon.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/6/61/ALttP_Chain_Chomps.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/6/61/ALttP_Chain_Chomps.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/8/83/ALttP_Bomb_Shop.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/8/83/ALttP_Bomb_Shop.png",
+    ),
+];
+
+const OOT_SCREENSHOTS: &[(&str, &str)] = &[
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/d/dc/OoT_Hyrule_Field.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/d/dc/OoT_Hyrule_Field.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/0/0b/OoT_Kokiri_Forest.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/0/0b/OoT_Kokiri_Forest.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/9/9b/OoT_Temple_of_Time.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/9/9b/OoT_Temple_of_Time.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/f/f7/Block_puzzle_OoT.jpg",
+        "https://cdn.wikimg.net/en/zeldawiki/images/f/f7/Block_puzzle_OoT.jpg",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/b/b4/Blue_fire.jpg",
+        "https://cdn.wikimg.net/en/zeldawiki/images/b/b4/Blue_fire.jpg",
+    ),
+];
+
+const MM_SCREENSHOTS: &[(&str, &str)] = &[
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/e/e8/MM_Termina_Field.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/e/e8/MM_Termina_Field.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/6/6b/Anju%27s_Wedding_3.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/6/6b/Anju%27s_Wedding_3.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/0/03/Aroma%27s_Office.png",
+        "https://cdn.wikimg.net/en/zeldawiki/images/0/03/Aroma%27s_Office.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/f/f9/Arrow_puzzle_MM.jpg",
+        "https://cdn.wikimg.net/en/zeldawiki/images/f/f9/Arrow_puzzle_MM.jpg",
+    ),
+    (
+        "https://cdn.wikimg.net/en/zeldawiki/images/f/fb/AstralObseravtorySG.jpg",
+        "https://cdn.wikimg.net/en/zeldawiki/images/f/fb/AstralObseravtorySG.jpg",
+    ),
+];
+
+const MK64_SCREENSHOTS: &[(&str, &str)] = &[
+    (
+        "https://mario.wiki.gallery/images/e/e4/BowserandLuigiRacingonBowser%27sCastleintheMK64DemoMovie.png",
+        "https://mario.wiki.gallery/images/e/e4/BowserandLuigiRacingonBowser%27sCastleintheMK64DemoMovie.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/f/f3/BowserRacingonMarioRacewayinMK64DemoMovie%28EU%29.png",
+        "https://mario.wiki.gallery/images/f/f3/BowserRacingonMarioRacewayinMK64DemoMovie%28EU%29.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/4/47/BowserRacingonWarioStadiumintheMK64DemoMovie.png",
+        "https://mario.wiki.gallery/images/4/47/BowserRacingonWarioStadiumintheMK64DemoMovie.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/3/39/D.K.%27s_Jungle_Parkway_1.png",
+        "https://mario.wiki.gallery/images/3/39/D.K.%27s_Jungle_Parkway_1.png",
+    ),
+    (
+        "https://mario.wiki.gallery/images/b/b7/D.K.%27s_Jungle_Parkway_2.png",
+        "https://mario.wiki.gallery/images/b/b7/D.K.%27s_Jungle_Parkway_2.png",
+    ),
+];
+
+const SF64_SCREENSHOTS: &[(&str, &str)] = &[
+    (
+        "https://cdn.wikimg.net/en/strategywiki/images/d/d2/Star_Fox_64_Planet_Map.png",
+        "https://cdn.wikimg.net/en/strategywiki/images/d/d2/Star_Fox_64_Planet_Map.png",
+    ),
+    (
+        "https://cdn.wikimg.net/en/strategywiki/images/9/9a/SF64_Daniel_Chaviers_map_to_Andross.png",
+        "https://cdn.wikimg.net/en/strategywiki/images/9/9a/SF64_Daniel_Chaviers_map_to_Andross.png",
+    ),
+    (
+        "https://raw.githubusercontent.com/HarbourMasters/Starship/main/nx-logo.jpg",
+        "https://raw.githubusercontent.com/HarbourMasters/Starship/main/nx-logo.jpg",
+    ),
+];
+
+const UNLEASHED_SCREENSHOTS: &[(&str, &str)] = &[
+    (
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_001.png",
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_001.png",
+    ),
+    (
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_002.png",
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_002.png",
+    ),
+    (
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_003.png",
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_003.png",
+    ),
+    (
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_004.png",
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_004.png",
+    ),
+    (
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_005.png",
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_005.png",
+    ),
+    (
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_006.png",
+        "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_006.png",
+    ),
+];
+
+pub const CATALOG: &[CatalogEntry] = &[
+    CatalogEntry {
+        slug: "donkey-kong-country",
+        name: "Donkey Kong Country",
+        shelf: "snes",
+        platform: "snes",
+        featured: true,
+        developers: &["Rare", "rya3n (Port PC · DKC1Recomp)"],
+        publisher: "Loja 3N",
+        released_pt: "21 de nov. de 1994 (PC: 2026)",
+        released_en: "Nov 21, 1994 (PC: 2026)",
+        released_ms: 785376000000,
+        sgdb_query: "Donkey Kong Country",
+        download_url: "https://github.com/rya3n/donkey-kong-country-pc/releases/download/v0.1.0-beta.2/Donkey.Kong.Country.exe",
+        repo_url: "https://github.com/rya3n/donkey-kong-country-pc",
+        release_url: "https://github.com/rya3n/donkey-kong-country-pc/releases/tag/v0.1.0-beta.2",
+        folder_name: "Donkey Kong Country",
+        exe_name: "Donkey Kong Country.exe",
+        download_size: 5_122_560,
+        disk_size: 5_122_560,
+        genres_pt: "Plataforma, Aventura, Ação",
+        genres_en: "Platformer, Adventure, Action",
+        short_pt: "King K. Rool e os Kremlings roubaram o estoque de bananas da Ilha Donkey Kong! Encare selvas, minas, recifes e geleiras com Donkey e Diddy Kong nesta edição recompilada nativamente para PC e totalmente traduzida para português.",
+        short_en: "King K. Rool and the Kremlings stole the banana hoard from Donkey Kong Island! Brave jungles, mines, reefs, and glaciers with Donkey and Diddy Kong in this natively recompiled PC edition fully translated into Brazilian Portuguese.",
+        about_pt: "# A aventura clássica, agora nativa para PC\nUm dos maiores clássicos de plataforma de todos os tempos retorna como um port nativo para Windows. Quando o temido King K. Rool e sua tropa de Kremlings invadem a Ilha Donkey Kong e roubam todo o estoque de bananas, cabe a Donkey Kong e Diddy Kong recuperar o tesouro.\n\nAlterne a qualquer momento entre a força de Donkey Kong e a agilidade de Diddy Kong para superar fases icônicas — das trilhas da selva às corridas alucinantes em carrinhos de mina, cavernas submersas e montanhas congeladas — até o confronto final no convés do Gang-Plank Galleon.\n\n# Principais destaques\nExplore 6 mundos repletos de fases secretas, salas de bônus e as letras K-O-N-G.\nConte com a ajuda dos amigos animais: Rambi, Expresso, Enguarde, Winky e Squawks.\nTrilha sonora lendária e jogabilidade fiel ao Super Nintendo original.\n\n# Edição PC (Recompilado)\nExecutável nativo para Windows x64 recompilado a partir do projeto DKC1Recomp, com tradução completa para Português do Brasil, áudio ajustado, suporte direto a controles DualShock 4 e XInput (Xbox), salvamento local na cabana da Candy e alternância entre tela cheia (F11) e proporção 4:3 ou preencher (F6).\n\n# Requisito para jogar\nO executável não inclui a ROM original. Coloque sua própria cópia sem cabeçalho de Donkey Kong Country (USA) (Rev 1).sfc na pasta do jogo para abrir direto, ou selecione o arquivo na janela do jogo.",
+        about_en: "# The Classic Adventure, Now Native on PC\nOne of the greatest platforming classics of all time returns as a native Windows port. When the feared King K. Rool and his Kremling army raid Donkey Kong Island and steal the entire banana hoard, Donkey Kong and Diddy Kong must embark on an island-spanning journey to take it back.\n\nSwap on the fly between Donkey Kong's strength and Diddy Kong's agility across iconic stages — from lush jungle trails to blistering mine cart runs, sunken coral reefs, and icy peaks — all the way to the final showdown aboard Gang-Plank Galleon.\n\n# Key Highlights\nExplore 6 worlds packed with secret stages, bonus rooms, and hidden K-O-N-G letters.\nTeam up with animal buddies: Rambi, Expresso, Enguarde, Winky, and Squawks.\nLegendary soundtrack and gameplay faithful to the original Super Nintendo release.\n\n# PC Edition (Recompiled)\nNative Windows x64 executable recompiled from the public DKC1Recomp project, featuring a complete Brazilian Portuguese translation, tuned audio, direct DualShock 4 and XInput (Xbox) controller support, local saving at Candy's Save Point, and instant fullscreen (F11) and 4:3 / stretch (F6) toggles.\n\n# Requirement\nThe executable does not include the original ROM. Place your own headerless copy of Donkey Kong Country (USA) (Rev 1).sfc in the game folder to launch directly, or select the file in the game window.",
+        features_pt: "Um jogador, Port nativo para PC (Windows x64), Suporte completo a controle (Xbox / DualShock 4), Tela cheia e proporção 4:3, Salvamento local, Tradução completa em Português (Brasil)",
+        features_en: "Single-player, Native PC port (Windows x64), Full controller support (Xbox / DualShock 4), Fullscreen & 4:3 aspect toggle, Local saves, Full Brazilian Portuguese translation",
+        legal_pt: "Port nativo independente para PC baseado no projeto DKC1Recomp (uso não comercial). Donkey Kong Country é marca de Nintendo / Rare.",
+        legal_en: "Independent native PC port based on the DKC1Recomp project (non-commercial use). Donkey Kong Country is a trademark of Nintendo / Rare.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 2.0 GHz ou superior\nMemória: 512 MB de RAM\nPlaca de vídeo: Compatível com DirectX / OpenGL\nArmazenamento: 15 MB de espaço disponível\nControle: Teclado, XInput (Xbox) ou DualShock 4",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 2.0 GHz or better\nMemory: 512 MB RAM\nGraphics: DirectX / OpenGL compatible GPU\nStorage: 15 MB available space\nInput: Keyboard, XInput (Xbox), or DualShock 4",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Quad-core 2.5 GHz ou superior\nMemória: 2 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 50 MB de espaço disponível\nControle: DualSense, DualShock 4 ou Controle Xbox",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Quad-core 2.5 GHz or better\nMemory: 2 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 50 MB available space\nInput: DualSense, DualShock 4, or Xbox Controller",
+        languages_pt: "Interface e legendas:\nPortuguês (Brasil) — Tradução completa (menus, diálogos, dicas e créditos)\nInglês (original)",
+        languages_en: "Interface and subtitles:\nPortuguese (Brazil) — Full translation (menus, dialogues, hints, and credits)\nEnglish (original)",
+        controller: "full",
+        fallback_wide: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
+        fallback_hero: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/cabana-de-salvamento.webp",
+        fallback_capsule: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
+        screenshots: DKC_SCREENSHOTS,
+        is_zip: false,
+        auto_fullscreen_class: Some("DkcRev1ExperimentalWindow"),
+        auto_fullscreen_title_hint: Some("F11"),
+    },
+    CatalogEntry {
+        slug: "super-mario-world",
+        name: "Super Mario World",
+        shelf: "snes",
+        platform: "snes",
+        featured: true,
+        developers: &["Nintendo", "snesrev (Port PC · smw)"],
+        publisher: "Loja 3N",
+        released_pt: "21 de nov. de 1990 (PC: 2023)",
+        released_en: "Nov 21, 1990 (PC: 2023)",
+        released_ms: 659145600000,
+        sgdb_query: "Super Mario World",
+        download_url: "https://github.com/snesrev/smw/releases/download/v0.1/smw_0.1.zip",
+        repo_url: "https://github.com/snesrev/smw",
+        release_url: "https://github.com/snesrev/smw/releases/tag/v0.1",
+        folder_name: "Super Mario World",
+        exe_name: "smw.exe",
+        download_size: 1_782_579,
+        disk_size: 5_242_880,
+        genres_pt: "Plataforma, Aventura",
+        genres_en: "Platformer, Adventure",
+        short_pt: "Explore Dinosaur Land ao lado de Mario, Luigi e Yoshi neste clássico eterno do Super Nintendo, agora em port nativo para Windows com suporte a controles modernos e opções de vídeo aprimoradas.",
+        short_en: "Explore Dinosaur Land with Mario, Luigi, and Yoshi in this timeless Super Nintendo classic, now as a native Windows port with modern controller support and enhanced video options.",
+        about_pt: "# Dinosaur Land nativa no PC\nReimplementação nativa em C do clássico Super Mario World para Windows x64, oferecendo resposta instantânea, desempenho leve e fidelidade total às 96 saídas secretas e fases icônicas do original.\n\n# Principais destaques\nJogue com Mario, Luigi e Yoshi por mundos cheios de segredos.\nSuporte nativo a controles modernos via SDL2 e teclado.\nOpções de proporção de tela e filtros gráficos em `smw.ini`.\n\n# Requisito para jogar\nO pacote não inclui a ROM original. Siga o `README.md` na pasta do jogo e forneça sua própria cópia de Super Mario World (`smw.sfc`) para gerar os assets locais.",
+        about_en: "# Dinosaur Land Native on PC\nNative C reimplementation of the classic Super Mario World for Windows x64, delivering instant responsiveness, ultra-lightweight performance, and full fidelity to all 96 exits of the original.\n\n# Key Highlights\nPlay as Mario, Luigi, and Yoshi across worlds packed with secrets.\nNative modern controller and keyboard support via SDL2.\nAspect ratio and shader/filter options in `smw.ini`.\n\n# Requirement\nThe archive does not include the original ROM. Follow `README.md` inside the game folder and supply your own copy of Super Mario World (`smw.sfc`) to extract local assets.",
+        features_pt: "Um jogador, Port nativo para PC (Windows x64), Suporte a controle (SDL2), Tela cheia, Salvamento local",
+        features_en: "Single-player, Native PC port (Windows x64), Controller support (SDL2), Fullscreen, Local saves",
+        legal_pt: "Projeto independente de código aberto (snesrev/smw). Super Mario World é marca registrada da Nintendo.",
+        legal_en: "Independent open-source project (snesrev/smw). Super Mario World is a registered trademark of Nintendo.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 1.8 GHz\nMemória: 512 MB de RAM\nPlaca de vídeo: Compatível com OpenGL / DirectX\nArmazenamento: 10 MB de espaço disponível",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 1.8 GHz\nMemory: 512 MB RAM\nGraphics: OpenGL / DirectX compatible GPU\nStorage: 10 MB available space",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Dual-core 2.5 GHz ou superior\nMemória: 2 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 50 MB de espaço disponível",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Dual-core 2.5 GHz or better\nMemory: 2 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 50 MB available space",
+        languages_pt: "Interface e textos:\nInglês (original)",
+        languages_en: "Interface and text:\nEnglish (original)",
+        controller: "full",
+        fallback_wide: "https://mario.wiki.gallery/images/0/0c/Donut_Plains_1.png",
+        fallback_hero: "https://mario.wiki.gallery/images/0/0c/Donut_Plains_1.png",
+        fallback_capsule: "https://mario.wiki.gallery/images/0/0c/Donut_Plains_1.png",
+        screenshots: SMW_SCREENSHOTS,
+        is_zip: true,
+        auto_fullscreen_class: None,
+        auto_fullscreen_title_hint: None,
+    },
+    CatalogEntry {
+        slug: "zelda-a-link-to-the-past",
+        name: "The Legend of Zelda: A Link to the Past",
+        shelf: "snes",
+        platform: "snes",
+        featured: true,
+        developers: &["Nintendo", "snesrev (Port PC · zelda3)"],
+        publisher: "Loja 3N",
+        released_pt: "21 de nov. de 1991 (PC: 2023)",
+        released_en: "Nov 21, 1991 (PC: 2023)",
+        released_ms: 690681600000,
+        sgdb_query: "The Legend of Zelda: A Link to the Past",
+        download_url: "https://github.com/snesrev/zelda3/releases/download/v0.3/zelda3_v0.3.zip",
+        repo_url: "https://github.com/snesrev/zelda3",
+        release_url: "https://github.com/snesrev/zelda3/releases/tag/v0.3",
+        folder_name: "The Legend of Zelda - A Link to the Past",
+        exe_name: "zelda3.exe",
+        download_size: 1_887_436,
+        disk_size: 6_291_456,
+        genres_pt: "Ação, Aventura, RPG",
+        genres_en: "Action, Adventure, RPG",
+        short_pt: "Salve Hyrule e atravesse o Mundo da Luz e o Mundo das Trevas nesta obra-prima do SNES recompilada nativamente para PC com suporte opcional a widescreen e áudio aprimorado.",
+        short_en: "Save Hyrule across the Light and Dark Worlds in this SNES masterpiece natively recompiled for PC with optional widescreen support and enhanced audio.",
+        about_pt: "# Hyrule recompilada para PC\nReimplementação nativa em C de A Link to the Past para Windows x64, preservando a jogabilidade e a trilha lendária com melhorias opcionais como tela widescreen, troca rápida de itens e suporte nativo a controles modernos.\n\n# Principais destaques\nExplore os mundos da Luz e das Trevas com todas as masmorras e segredos.\nSuporte a controles modernos via SDL2 e resolução ajustável.\nConfiguração simples através de `zelda3.ini`.\n\n# Requisito para jogar\nO pacote não inclui a ROM original. Siga o `README.md` na pasta do jogo e use sua própria cópia de A Link to the Past (`zelda3.sfc`) para extrair os assets locais.",
+        about_en: "# Hyrule Recompiled for PC\nNative C reimplementation of A Link to the Past for Windows x64, preserving classic gameplay and music with optional enhancements like widescreen, quick item switching, and modern controller support.\n\n# Key Highlights\nExplore the Light and Dark Worlds with every dungeon and secret intact.\nModern controller support via SDL2 and customizable display resolution.\nSimple configuration via `zelda3.ini`.\n\n# Requirement\nThe archive does not include the original ROM. Follow `README.md` inside the game folder and use your own copy of A Link to the Past (`zelda3.sfc`) to extract local assets.",
+        features_pt: "Um jogador, Port nativo para PC (Windows x64), Widescreen opcional, Suporte a controle (SDL2), Salvamento local",
+        features_en: "Single-player, Native PC port (Windows x64), Optional widescreen, Controller support (SDL2), Local saves",
+        legal_pt: "Projeto independente de código aberto (snesrev/zelda3). The Legend of Zelda é marca registrada da Nintendo.",
+        legal_en: "Independent open-source project (snesrev/zelda3). The Legend of Zelda is a registered trademark of Nintendo.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 1.8 GHz\nMemória: 512 MB de RAM\nPlaca de vídeo: Compatível com OpenGL / DirectX\nArmazenamento: 15 MB de espaço disponível",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 1.8 GHz\nMemory: 512 MB RAM\nGraphics: OpenGL / DirectX compatible GPU\nStorage: 15 MB available space",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Dual-core 2.5 GHz ou superior\nMemória: 2 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 50 MB de espaço disponível",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Dual-core 2.5 GHz or better\nMemory: 2 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 50 MB available space",
+        languages_pt: "Interface e textos:\nInglês (original)",
+        languages_en: "Interface and text:\nEnglish (original)",
+        controller: "full",
+        fallback_wide: "https://cdn.wikimg.net/en/zeldawiki/images/1/12/ALttP_Hyrule_Castle.png",
+        fallback_hero: "https://cdn.wikimg.net/en/zeldawiki/images/1/12/ALttP_Hyrule_Castle.png",
+        fallback_capsule: "https://cdn.wikimg.net/en/zeldawiki/images/1/12/ALttP_Hyrule_Castle.png",
+        screenshots: ALTTP_SCREENSHOTS,
+        is_zip: true,
+        auto_fullscreen_class: None,
+        auto_fullscreen_title_hint: None,
+    },
+    CatalogEntry {
+        slug: "zelda-ocarina-of-time",
+        name: "The Legend of Zelda: Ocarina of Time",
+        shelf: "n64",
+        platform: "n64",
+        featured: true,
+        developers: &["Nintendo", "Harbour Masters (Ship of Harkinian)"],
+        publisher: "Loja 3N",
+        released_pt: "21 de nov. de 1998 (PC: 2026)",
+        released_en: "Nov 21, 1998 (PC: 2026)",
+        released_ms: 911606400000,
+        sgdb_query: "The Legend of Zelda: Ocarina of Time",
+        download_url: "https://github.com/HarbourMasters/Shipwright/releases/download/9.3.3/SoH-Dewey-Delta-Win64.zip",
+        repo_url: "https://github.com/HarbourMasters/Shipwright",
+        release_url: "https://github.com/HarbourMasters/Shipwright/releases/tag/9.3.3",
+        folder_name: "Ship of Harkinian",
+        exe_name: "soh.exe",
+        download_size: 73_295_462,
+        disk_size: 160_000_000,
+        genres_pt: "Ação, Aventura",
+        genres_en: "Action, Adventure",
+        short_pt: "O clássico épico do Nintendo 64 através do Ship of Harkinian: port nativo para Windows com taxa de quadros destravada, câmera livre, widescreen, suporte a mods e controles modernos.",
+        short_en: "The iconic Nintendo 64 classic powered by Ship of Harkinian: native Windows port with unlocked framerate, free camera, widescreen, mod support, and modern controllers.",
+        about_pt: "# Ship of Harkinian (Port nativo de PC)\nVivencie Ocarina of Time como nunca antes no Windows x64. O Ship of Harkinian traz desempenho nativo, alta taxa de quadros, widescreen, câmera livre no analógico direito, melhorias de qualidade de vida, randomizer integrado e suporte a pacotes de textura.\n\n# Principais destaques\nTaxa de quadros destravada (60/120+ FPS) e widescreen nativo.\nCâmera livre, giroscópio e suporte completo a controles modernos.\nRandomizer e suporte a mods e texturas em alta definição.\n\n# Requisito para jogar\nO pacote não inclui a ROM original. Ao abrir `soh.exe`, aponte para sua própria ROM compatível de Ocarina of Time para gerar o arquivo de assets localmente.",
+        about_en: "# Ship of Harkinian (Native PC Port)\nExperience Ocarina of Time like never before on Windows x64. Ship of Harkinian offers native performance, high framerates, widescreen, right-stick free camera, quality-of-life options, a built-in randomizer, and HD texture pack support.\n\n# Key Highlights\nUnlocked framerate (60/120+ FPS) and native widescreen.\nFree camera, gyro aiming, and full modern controller support.\nBuilt-in randomizer and support for mods and HD textures.\n\n# Requirement\nThe archive does not include the original ROM. On first launch of `soh.exe`, provide your own compatible Ocarina of Time ROM to generate local assets.",
+        features_pt: "Um jogador, Port nativo para PC (Windows x64), 60/120+ FPS e Widescreen, Câmera livre, Randomizer integrado, Suporte a mods e controle",
+        features_en: "Single-player, Native PC port (Windows x64), 60/120+ FPS & Widescreen, Free camera, Built-in randomizer, Mod & controller support",
+        legal_pt: "Projeto independente de código aberto (HarbourMasters/Shipwright). The Legend of Zelda é marca registrada da Nintendo.",
+        legal_en: "Independent open-source project (HarbourMasters/Shipwright). The Legend of Zelda is a registered trademark of Nintendo.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 2.2 GHz\nMemória: 2 GB de RAM\nPlaca de vídeo: Compatível com DirectX 11 / OpenGL 4\nArmazenamento: 250 MB de espaço disponível",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 2.2 GHz\nMemory: 2 GB RAM\nGraphics: DirectX 11 / OpenGL 4 compatible GPU\nStorage: 250 MB available space",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Quad-core 3.0 GHz ou superior\nMemória: 4 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 1 GB de espaço disponível (com mods/texturas)",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Quad-core 3.0 GHz or better\nMemory: 4 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 1 GB available space (with mods/textures)",
+        languages_pt: "Interface e textos:\nInglês (original, com suporte a mods de tradução)",
+        languages_en: "Interface and text:\nEnglish (original, supports translation mods)",
+        controller: "full",
+        fallback_wide: "https://cdn.wikimg.net/en/zeldawiki/images/d/dc/OoT_Hyrule_Field.png",
+        fallback_hero: "https://cdn.wikimg.net/en/zeldawiki/images/d/dc/OoT_Hyrule_Field.png",
+        fallback_capsule: "https://cdn.wikimg.net/en/zeldawiki/images/d/dc/OoT_Hyrule_Field.png",
+        screenshots: OOT_SCREENSHOTS,
+        is_zip: true,
+        auto_fullscreen_class: None,
+        auto_fullscreen_title_hint: None,
+    },
+    CatalogEntry {
+        slug: "zelda-majoras-mask",
+        name: "The Legend of Zelda: Majora's Mask",
+        shelf: "n64",
+        platform: "n64",
+        featured: true,
+        developers: &["Nintendo", "Zelda64Recomp (Port PC · RT64)"],
+        publisher: "Loja 3N",
+        released_pt: "27 de abr. de 2000 (PC: 2025)",
+        released_en: "Apr 27, 2000 (PC: 2025)",
+        released_ms: 956793600000,
+        sgdb_query: "The Legend of Zelda: Majora's Mask",
+        download_url: "https://github.com/Zelda64Recomp/Zelda64Recomp/releases/download/v1.2.2/Zelda64Recompiled-v1.2.2-Windows.zip",
+        repo_url: "https://github.com/Zelda64Recomp/Zelda64Recomp",
+        release_url: "https://github.com/Zelda64Recomp/Zelda64Recomp/releases/tag/v1.2.2",
+        folder_name: "Zelda 64 Recompiled",
+        exe_name: "Zelda64Recompiled.exe",
+        download_size: 28_940_697,
+        disk_size: 75_000_000,
+        genres_pt: "Ação, Aventura",
+        genres_en: "Action, Adventure",
+        short_pt: "A recompilação estática de Majora's Mask com renderizador RT64: widescreen, altas taxas de quadros, latência ultrabaixa, giroscópio e suporte a pacotes de textura em alta definição.",
+        short_en: "Static recompilation of Majora's Mask powered by RT64: widescreen, high framerates, ultra-low latency, gyro aiming, and HD texture pack support.",
+        about_pt: "# Zelda 64: Recompiled (RT64)\nRecompilação estática nativa para Windows x64 que entrega Majora's Mask com nitidez moderna, suporte nativo a monitores ultrawide, taxas de quadros elevadas sem alterar a física do jogo, salvamento rápido e suporte a mods e texturas.\n\n# Principais destaques\nRenderizador RT64 com alta resolução, widescreen e ultrawide.\nTaxa de quadros elevada e controles responsivos (incluindo giroscópio).\nSuporte direto a pacotes de textura em alta definição e mods.\n\n# Requisito para jogar\nO pacote não inclui a ROM original. Na primeira execução de `Zelda64Recompiled.exe`, selecione sua própria ROM US de Majora's Mask.",
+        about_en: "# Zelda 64: Recompiled (RT64)\nNative Windows x64 static recompilation bringing Majora's Mask to modern displays with widescreen/ultrawide support, high framerates without breaking physics, low input latency, and mod/texture pack support.\n\n# Key Highlights\nRT64 renderer with high resolution, widescreen, and ultrawide.\nHigh framerate and responsive controls (including gyro aiming).\nDirect support for HD texture packs and community mods.\n\n# Requirement\nThe archive does not include the original ROM. On first launch of `Zelda64Recompiled.exe`, select your own US Majora's Mask ROM.",
+        features_pt: "Um jogador, Recompilação estática nativa (Windows x64), Widescreen e Ultrawide, Altos FPS (RT64), Suporte a controle e mods",
+        features_en: "Single-player, Native static recompilation (Windows x64), Widescreen & Ultrawide, High FPS (RT64), Controller & mod support",
+        legal_pt: "Projeto independente de código aberto (Zelda64Recomp/Zelda64Recomp). The Legend of Zelda é marca registrada da Nintendo.",
+        legal_en: "Independent open-source project (Zelda64Recomp/Zelda64Recomp). The Legend of Zelda is a registered trademark of Nintendo.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Quad-core 2.5 GHz\nMemória: 4 GB de RAM\nPlaca de vídeo: Compatível com Vulkan / DirectX 12\nArmazenamento: 150 MB de espaço disponível",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Quad-core 2.5 GHz\nMemory: 4 GB RAM\nGraphics: Vulkan / DirectX 12 compatible GPU\nStorage: 150 MB available space",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Quad-core 3.2 GHz ou superior\nMemória: 8 GB de RAM\nPlaca de vídeo: GPU dedicada compatível com Vulkan / DX12\nArmazenamento: 500 MB de espaço disponível",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Quad-core 3.2 GHz or better\nMemory: 8 GB RAM\nGraphics: Dedicated Vulkan / DX12 GPU\nStorage: 500 MB available space",
+        languages_pt: "Interface e textos:\nInglês (original, com suporte a mods de tradução)",
+        languages_en: "Interface and text:\nEnglish (original, supports translation mods)",
+        controller: "full",
+        fallback_wide: "https://cdn.wikimg.net/en/zeldawiki/images/e/e8/MM_Termina_Field.png",
+        fallback_hero: "https://cdn.wikimg.net/en/zeldawiki/images/e/e8/MM_Termina_Field.png",
+        fallback_capsule: "https://cdn.wikimg.net/en/zeldawiki/images/e/e8/MM_Termina_Field.png",
+        screenshots: MM_SCREENSHOTS,
+        is_zip: true,
+        auto_fullscreen_class: None,
+        auto_fullscreen_title_hint: None,
+    },
+    CatalogEntry {
+        slug: "mario-kart-64",
+        name: "Mario Kart 64",
+        shelf: "n64",
+        platform: "n64",
+        featured: false,
+        developers: &["Nintendo", "Harbour Masters (SpaghettiKart)"],
+        publisher: "Loja 3N",
+        released_pt: "14 de dez. de 1996 (PC: 2026)",
+        released_en: "Dec 14, 1996 (PC: 2026)",
+        released_ms: 850521600000,
+        sgdb_query: "Mario Kart 64",
+        download_url: "https://github.com/HarbourMasters/SpaghettiKart/releases/download/1.0.0/spaghetti-windows.zip",
+        repo_url: "https://github.com/HarbourMasters/SpaghettiKart",
+        release_url: "https://github.com/HarbourMasters/SpaghettiKart/releases/tag/1.0.0",
+        folder_name: "Mario Kart 64",
+        exe_name: "Spaghettify.exe",
+        download_size: 7_759_462,
+        disk_size: 25_000_000,
+        genres_pt: "Corrida, Arcade, Multijogador",
+        genres_en: "Racing, Arcade, Multiplayer",
+        short_pt: "Acelere pelas pistas clássicas do N64 no port nativo SpaghettiKart com widescreen, altas taxas de quadros, tela dividida local e suporte moderno a controles.",
+        short_en: "Race across classic N64 tracks in the native SpaghettiKart PC port featuring widescreen, high framerates, local split-screen, and modern controller support.",
+        about_pt: "# SpaghettiKart (Port nativo de Mario Kart 64)\nO clássico de corrida do Nintendo 64 roda nativamente no Windows x64 com resolução aprimorada, suporte a widescreen, taxa de quadros fluida e compatibilidade moderna com controles Xbox e PlayStation.\n\n# Principais destaques\nModos Grand Prix, Time Trials, Versus e Battle em tela dividida.\nWidescreen e alta taxa de quadros nativos.\nSuporte a mods e pistas customizadas.\n\n# Requisito para jogar\nO pacote não inclui a ROM original. Na primeira execução de `Spaghettify.exe`, forneça sua própria ROM compatível de Mario Kart 64.",
+        about_en: "# SpaghettiKart (Native Mario Kart 64 PC Port)\nThe Nintendo 64 racing classic runs natively on Windows x64 with enhanced resolution, widescreen support, smooth framerates, and modern Xbox and PlayStation controller compatibility.\n\n# Key Highlights\nGrand Prix, Time Trials, Versus, and Battle modes in split-screen.\nNative widescreen and high framerate rendering.\nSupport for community mods and custom tracks.\n\n# Requirement\nThe archive does not include the original ROM. On first launch of `Spaghettify.exe`, provide your own compatible Mario Kart 64 ROM.",
+        features_pt: "Um jogador e Multijogador local (até 4), Port nativo para PC (Windows x64), Widescreen, Suporte a controle",
+        features_en: "Single-player & Local multiplayer (up to 4), Native PC port (Windows x64), Widescreen, Controller support",
+        legal_pt: "Projeto independente de código aberto (HarbourMasters/SpaghettiKart). Mario Kart 64 é marca registrada da Nintendo.",
+        legal_en: "Independent open-source project (HarbourMasters/SpaghettiKart). Mario Kart 64 is a registered trademark of Nintendo.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 2.2 GHz\nMemória: 2 GB de RAM\nPlaca de vídeo: Compatível com DirectX 11 / OpenGL 4\nArmazenamento: 100 MB de espaço disponível",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 2.2 GHz\nMemory: 2 GB RAM\nGraphics: DirectX 11 / OpenGL 4 compatible GPU\nStorage: 100 MB available space",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Quad-core 2.8 GHz ou superior\nMemória: 4 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 300 MB de espaço disponível",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Quad-core 2.8 GHz or better\nMemory: 4 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 300 MB available space",
+        languages_pt: "Interface e textos:\nInglês (original)",
+        languages_en: "Interface and text:\nEnglish (original)",
+        controller: "full",
+        fallback_wide: "https://mario.wiki.gallery/images/3/39/D.K.%27s_Jungle_Parkway_1.png",
+        fallback_hero: "https://mario.wiki.gallery/images/3/39/D.K.%27s_Jungle_Parkway_1.png",
+        fallback_capsule: "https://mario.wiki.gallery/images/3/39/D.K.%27s_Jungle_Parkway_1.png",
+        screenshots: MK64_SCREENSHOTS,
+        is_zip: true,
+        auto_fullscreen_class: None,
+        auto_fullscreen_title_hint: None,
+    },
+    CatalogEntry {
+        slug: "star-fox-64",
+        name: "Star Fox 64",
+        shelf: "n64",
+        platform: "n64",
+        featured: false,
+        developers: &["Nintendo", "Harbour Masters (Starship)"],
+        publisher: "Loja 3N",
+        released_pt: "27 de abr. de 1997 (PC: 2025)",
+        released_en: "Apr 27, 1997 (PC: 2025)",
+        released_ms: 862099200000,
+        sgdb_query: "Star Fox 64",
+        download_url: "https://github.com/HarbourMasters/Starship/releases/download/v2.0.0/Starship-Barnard-Alfa-Windows.zip",
+        repo_url: "https://github.com/HarbourMasters/Starship",
+        release_url: "https://github.com/HarbourMasters/Starship/releases/tag/v2.0.0",
+        folder_name: "Star Fox 64",
+        exe_name: "Starship.exe",
+        download_size: 4_194_304,
+        disk_size: 16_000_000,
+        genres_pt: "Ação, Nave / Shoot 'em up",
+        genres_en: "Action, Rail Shooter",
+        short_pt: "Comande a equipe Star Fox pelo Sistema Lylat no port nativo Starship para Windows, com suporte a widescreen, altos FPS e controles modernos.",
+        short_en: "Lead the Star Fox team across the Lylat System in the native Starship PC port with widescreen, high framerates, and modern controller support.",
+        about_pt: "# Starship (Port nativo de Star Fox 64)\nO clássico de combate espacial do Nintendo 64 ganha vida em execução nativa no Windows x64 com desempenho liso, suporte a widescreen, alta taxa de quadros e controles modernos.\n\n# Principais destaques\nCampanha completa com rotas alternativas pelo Sistema Lylat.\nWidescreen e taxas de quadros elevadas sem comprometer a jogabilidade.\nSuporte nativo a controles Xbox e PlayStation.\n\n# Requisito para jogar\nO pacote não inclui a ROM original. Na primeira execução de `Starship.exe`, forneça sua própria ROM compatível de Star Fox 64.",
+        about_en: "# Starship (Native Star Fox 64 PC Port)\nThe Nintendo 64 space-combat classic runs natively on Windows x64 with smooth performance, widescreen support, high framerates, and modern controls.\n\n# Key Highlights\nFull campaign with branching routes across the Lylat System.\nWidescreen and high framerate support faithful to the original feel.\nNative Xbox and PlayStation controller support.\n\n# Requirement\nThe archive does not include the original ROM. On first launch of `Starship.exe`, provide your own compatible Star Fox 64 ROM.",
+        features_pt: "Um jogador, Port nativo para PC (Windows x64), Widescreen, Altos FPS, Suporte a controle",
+        features_en: "Single-player, Native PC port (Windows x64), Widescreen, High FPS, Controller support",
+        legal_pt: "Projeto independente de código aberto (HarbourMasters/Starship). Star Fox 64 é marca registrada da Nintendo.",
+        legal_en: "Independent open-source project (HarbourMasters/Starship). Star Fox 64 is a registered trademark of Nintendo.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Dual-core 2.2 GHz\nMemória: 2 GB de RAM\nPlaca de vídeo: Compatível com DirectX 11 / OpenGL 4\nArmazenamento: 80 MB de espaço disponível",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Dual-core 2.2 GHz\nMemory: 2 GB RAM\nGraphics: DirectX 11 / OpenGL 4 compatible GPU\nStorage: 80 MB available space",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: Quad-core 2.8 GHz ou superior\nMemória: 4 GB de RAM\nPlaca de vídeo: GPU dedicada ou integrada moderna\nArmazenamento: 250 MB de espaço disponível",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: Quad-core 2.8 GHz or better\nMemory: 4 GB RAM\nGraphics: Modern dedicated or integrated GPU\nStorage: 250 MB available space",
+        languages_pt: "Interface e áudio:\nInglês (original)",
+        languages_en: "Interface and audio:\nEnglish (original)",
+        controller: "full",
+        fallback_wide: "https://cdn.wikimg.net/en/strategywiki/images/d/d2/Star_Fox_64_Planet_Map.png",
+        fallback_hero: "https://cdn.wikimg.net/en/strategywiki/images/d/d2/Star_Fox_64_Planet_Map.png",
+        fallback_capsule: "https://cdn.wikimg.net/en/strategywiki/images/d/d2/Star_Fox_64_Planet_Map.png",
+        screenshots: SF64_SCREENSHOTS,
+        is_zip: true,
+        auto_fullscreen_class: None,
+        auto_fullscreen_title_hint: None,
+    },
+    CatalogEntry {
+        slug: "sonic-unleashed",
+        name: "Sonic Unleashed",
+        shelf: "hd",
+        platform: "xbox360",
+        featured: true,
+        developers: &["Sonic Team", "hedge-dev (Unleashed Recompiled)"],
+        publisher: "Loja 3N",
+        released_pt: "18 de nov. de 2008 (PC: 2025)",
+        released_en: "Nov 18, 2008 (PC: 2025)",
+        released_ms: 1226966400000,
+        sgdb_query: "Sonic Unleashed",
+        download_url: "https://github.com/hedge-dev/UnleashedRecomp/releases/download/v1.0.3/UnleashedRecomp-Windows.zip",
+        repo_url: "https://github.com/hedge-dev/UnleashedRecomp",
+        release_url: "https://github.com/hedge-dev/UnleashedRecomp/releases/tag/v1.0.3",
+        folder_name: "Sonic Unleashed",
+        exe_name: "UnleashedRecomp.exe",
+        download_size: 53_372_518,
+        disk_size: 140_000_000,
+        genres_pt: "Ação, Plataforma, Velocidade",
+        genres_en: "Action, Platformer, Speed",
+        short_pt: "Recompilação nativa para PC da versão de Xbox 360 de Sonic Unleashed: altas taxas de quadros, ultrawide, áudio surround, suporte a mods e gráficos em resolução moderna.",
+        short_en: "Native PC static recompilation of the Xbox 360 edition of Sonic Unleashed: high framerates, ultrawide, surround audio, mod support, and crisp modern resolutions.",
+        about_pt: "# Unleashed Recompiled (Xbox 360 nativo no PC)\nA aclamada aventura diurna e noturna de Sonic chega ao Windows x64 por meio de recompilação estática nativa. Corra em alta velocidade por Apotos, Spagonia, Rooftop Run e mais com gráficos em alta definição, taxas de quadros elevadas e tempos de carregamento mínimos.\n\n# Principais destaques\nSuporte nativo a 60/120+ FPS, resoluções altas e ultrawide.\nCompatível com controles DualSense, DualShock 4 e Xbox.\nSuporte a mods, DLCs e melhorias gráficas opcionais.\n\n# Requisito para jogar\nO pacote não inclui os arquivos do jogo original. Ao abrir `UnleashedRecomp.exe`, forneça seu próprio dump da versão Xbox 360 (Title Update incluído, se desejar) pelo assistente de instalação integrado.",
+        about_en: "# Unleashed Recompiled (Native Xbox 360 PC Port)\nSonic's high-speed daytime and nighttime globe-trotting adventure runs natively on Windows x64 via static recompilation, delivering high resolutions, unlocked framerates, and minimal load times.\n\n# Key Highlights\nNative 60/120+ FPS, high resolutions, and ultrawide support.\nFull DualSense, DualShock 4, and Xbox controller compatibility.\nSupport for community mods, DLCs, and optional visual upgrades.\n\n# Requirement\nThe archive does not include original game files. On first launch of `UnleashedRecomp.exe`, supply your own Xbox 360 game dump via the built-in installer wizard.",
+        features_pt: "Um jogador, Recompilação estática nativa (Windows x64), 60/120+ FPS e Ultrawide, Suporte a mods e controle",
+        features_en: "Single-player, Native static recompilation (Windows x64), 60/120+ FPS & Ultrawide, Mod & controller support",
+        legal_pt: "Projeto independente de código aberto (hedge-dev/UnleashedRecomp). Sonic Unleashed é marca registrada da SEGA.",
+        legal_en: "Independent open-source project (hedge-dev/UnleashedRecomp). Sonic Unleashed is a registered trademark of SEGA.",
+        minimum_pt: "# Mínimos\nSO: Windows 10 (64 bits)\nProcessador: Quad-core 3.0 GHz (suporte a AVX)\nMemória: 8 GB de RAM\nPlaca de vídeo: Compatível com DirectX 12 / Vulkan (2 GB VRAM)\nArmazenamento: 10 GB de espaço disponível (com arquivos do jogo)",
+        minimum_en: "# Minimum\nOS: Windows 10 (64-bit)\nProcessor: Quad-core 3.0 GHz (AVX support)\nMemory: 8 GB RAM\nGraphics: DirectX 12 / Vulkan GPU (2 GB VRAM)\nStorage: 10 GB available space (with game files)",
+        recommended_pt: "# Recomendados\nSO: Windows 10 / 11 (64 bits)\nProcessador: 6+ núcleos 3.5 GHz ou superior\nMemória: 16 GB de RAM\nPlaca de vídeo: GPU dedicada moderna (4+ GB VRAM)\nArmazenamento: 15 GB de espaço disponível (SSD)",
+        recommended_en: "# Recommended\nOS: Windows 10 / 11 (64-bit)\nProcessor: 6+ core 3.5 GHz or better\nMemory: 16 GB RAM\nGraphics: Modern dedicated GPU (4+ GB VRAM)\nStorage: 15 GB available space (SSD)",
+        languages_pt: "Interface e legendas:\nInglês, Espanhol, Francês, Alemão, Italiano e Japonês (conforme dump original)",
+        languages_en: "Interface and subtitles:\nEnglish, Spanish, French, German, Italian, and Japanese (per original dump)",
+        controller: "full",
+        fallback_wide: "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_001.png",
+        fallback_hero: "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/installer/raw/install_001.png",
+        fallback_capsule: "https://raw.githubusercontent.com/hedge-dev/UnleashedRecompResources/main/images/game_icon.png",
+        screenshots: UNLEASHED_SCREENSHOTS,
+        is_zip: true,
+        auto_fullscreen_class: None,
+        auto_fullscreen_title_hint: None,
+    },
+];
 
 pub fn lib_id(slug: &str) -> String {
     format!("store3n-{slug}")
@@ -424,10 +893,26 @@ fn search_score(entry: &CatalogEntry, q_lower: &str) -> i32 {
     let name_l = entry.name.to_lowercase();
     let slug_l = entry.slug.to_lowercase();
     let devs_l = entry.developers.join(" ").to_lowercase();
+    let platform_aliases = match entry.platform {
+        "snes" => "super nintendo snes",
+        "n64" => "nintendo 64 n64",
+        "xbox360" => "xbox 360 hd xbox360",
+        _ => "",
+    };
+    let slug_alias = match entry.slug {
+        "donkey-kong-country" => "dkc",
+        "super-mario-world" => "smw",
+        "zelda-a-link-to-the-past" => "alttp zelda3",
+        "zelda-ocarina-of-time" => "oot soh ship of harkinian",
+        "zelda-majoras-mask" => "mm zelda64recomp",
+        "mario-kart-64" => "mk64 spaghettikart",
+        "star-fox-64" => "sf64 starship",
+        "sonic-unleashed" => "unleashedrecomp",
+        _ => "",
+    };
     let hay = format!(
-        "{name_l} {slug_l} {devs_l} {} {} {} {} {} {}",
+        "{name_l} {slug_l} {devs_l} {} {platform_aliases} {slug_alias} {} {} {} {}",
         entry.platform.to_lowercase(),
-        if entry.platform == "snes" { "super nintendo" } else { "" },
         entry.genres_pt.to_lowercase(),
         entry.genres_en.to_lowercase(),
         entry.short_pt.to_lowercase(),
@@ -438,7 +923,7 @@ fn search_score(entry: &CatalogEntry, q_lower: &str) -> i32 {
         return 0;
     }
     let acronym: String = name_l.split_whitespace().filter_map(|w| w.chars().next()).collect();
-    if name_l == q_lower || acronym == q_lower {
+    if name_l == q_lower || acronym == q_lower || slug_alias.split_whitespace().any(|a| a == q_lower) {
         return 100;
     }
     if name_l.starts_with(q_lower) || slug_l.starts_with(q_lower) {
@@ -459,33 +944,42 @@ fn search_score(entry: &CatalogEntry, q_lower: &str) -> i32 {
 /* ------------------------------------------------------------------ */
 
 pub async fn shelves(app: &AppHandle, lang: &str) -> Result<Value, String> {
+    let arts = futures_util::future::join_all(CATALOG.iter().map(|e| resolve_art(app, e))).await;
     let mut featured = Vec::new();
     let mut snes = Vec::new();
+    let mut n64 = Vec::new();
+    let mut hd = Vec::new();
     let mut all = Vec::new();
-    for entry in CATALOG {
-        let art = resolve_art(app, entry).await;
-        let item = build_item(entry, &art, lang);
+    for (entry, art) in CATALOG.iter().zip(arts.iter()) {
+        let item = build_item(entry, art, lang);
         if entry.featured {
             featured.push(item.clone());
         }
-        if entry.shelf == "snes" {
-            snes.push(item.clone());
+        match entry.shelf {
+            "snes" => snes.push(item.clone()),
+            "n64" => n64.push(item.clone()),
+            "hd" => hd.push(item.clone()),
+            _ => {}
         }
         all.push(item);
     }
     Ok(json!({
         "featured": featured,
         "snes": snes,
+        "n64": n64,
+        "hd": hd,
         "all": all,
     }))
 }
 
 pub async fn featured(app: &AppHandle, lang: &str) -> Result<Value, String> {
-    let mut items = Vec::new();
-    for entry in CATALOG.iter().filter(|e| e.featured) {
-        let art = resolve_art(app, entry).await;
-        items.push(build_item(entry, &art, lang));
-    }
+    let entries: Vec<&'static CatalogEntry> = CATALOG.iter().filter(|e| e.featured).collect();
+    let arts = futures_util::future::join_all(entries.iter().map(|e| resolve_art(app, e))).await;
+    let items: Vec<Value> = entries
+        .iter()
+        .zip(arts.iter())
+        .map(|(e, art)| build_item(e, art, lang))
+        .collect();
     Ok(json!({ "items": items }))
 }
 
@@ -503,11 +997,12 @@ pub async fn search(app: &AppHandle, query: &str, lang: &str) -> Result<Value, S
         .collect();
     scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(b.1.name)));
 
-    let mut items = Vec::new();
-    for (_, entry) in scored {
-        let art = resolve_art(app, entry).await;
-        items.push(build_item(entry, &art, lang));
-    }
+    let arts = futures_util::future::join_all(scored.iter().map(|(_, e)| resolve_art(app, e))).await;
+    let items: Vec<Value> = scored
+        .iter()
+        .zip(arts.iter())
+        .map(|((_, e), art)| build_item(e, art, lang))
+        .collect();
     Ok(json!({ "items": items }))
 }
 
@@ -672,9 +1167,13 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
 
     let app_bg = app.clone();
     tauri::async_runtime::spawn(async move {
-        let (install_dir, exe_path) = install_target_paths(&base, entry);
-        let part_path = exe_path.with_extension("exe.part");
-        let res = run_download(&app_bg, entry, &install_dir, &exe_path, &part_path, &cancel).await;
+        let (install_dir, default_exe_path) = install_target_paths(&base, entry);
+        let part_path = if entry.is_zip {
+            install_dir.join(format!("{}.zip.part", entry.slug))
+        } else {
+            default_exe_path.with_extension("exe.part")
+        };
+        let res = run_download(&app_bg, entry, &install_dir, &default_exe_path, &part_path, &cancel).await;
         if cancel.load(Ordering::SeqCst) {
             let _ = tokio::fs::remove_file(&part_path).await;
             return;
@@ -688,7 +1187,45 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
                     d.eta = 0.0;
                 }
                 emit_downloads(&app_bg);
-                let _ = register_and_cache_art(&app_bg, entry, &exe_path, &install_dir).await;
+                let final_exe = if entry.is_zip {
+                    let zip_p = part_path.clone();
+                    let dir_p = install_dir.clone();
+                    let expected = entry.exe_name;
+                    let extracted = tokio::task::spawn_blocking(move || extract_zip_and_locate_exe(&zip_p, &dir_p, expected))
+                        .await
+                        .map_err(|e| format!("Extraction failed: {e}"))
+                        .and_then(|r| r);
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                    match extracted {
+                        Ok(p) => p,
+                        Err(err) => {
+                            if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
+                                d.status = "error".into();
+                                d.phase = String::new();
+                                d.speed = 0.0;
+                                d.eta = 0.0;
+                                d.error = Some(err.clone());
+                            }
+                            emit_downloads(&app_bg);
+                            send(
+                                &app_bg,
+                                "notify",
+                                json!({
+                                    "error": true,
+                                    "title": format!("Can't download {}", entry.name),
+                                    "body": err,
+                                    "icon": "info",
+                                    "kind": "downloads",
+                                    "gameId": lib_id(entry.slug),
+                                }),
+                            );
+                            return;
+                        }
+                    }
+                } else {
+                    default_exe_path
+                };
+                let _ = register_and_cache_art(&app_bg, entry, &final_exe, &install_dir).await;
                 DOWNLOADS.lock().unwrap().remove(entry.slug);
                 emit_downloads(&app_bg);
                 send(
@@ -749,9 +1286,10 @@ async fn run_download(
         .await
         .map_err(|e| format!("Could not create install folder: {e}"))?;
 
+    let timeout_secs = if entry.is_zip { 300 } else { 120 };
     let mut res = metadata::client()
         .get(entry.download_url)
-        .timeout(Duration::from_secs(120))
+        .timeout(Duration::from_secs(timeout_secs))
         .send()
         .await
         .map_err(|e| format!("Network error: {e}"))?;
@@ -814,12 +1352,14 @@ async fn run_download(
         return Err("Downloaded file is unexpectedly small or incomplete.".into());
     }
 
-    if exe_path.exists() {
-        let _ = tokio::fs::remove_file(exe_path).await;
+    if !entry.is_zip {
+        if exe_path.exists() {
+            let _ = tokio::fs::remove_file(exe_path).await;
+        }
+        tokio::fs::rename(part_path, exe_path)
+            .await
+            .map_err(|e| format!("Could not finalize executable: {e}"))?;
     }
-    tokio::fs::rename(part_path, exe_path)
-        .await
-        .map_err(|e| format!("Could not finalize executable: {e}"))?;
 
     if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
         d.done = done;
@@ -829,6 +1369,134 @@ async fn run_download(
     }
     emit_downloads(app);
     Ok(())
+}
+
+fn dir_size(dir: &Path) -> u64 {
+    let mut total = 0u64;
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        if let Ok(meta) = entry.metadata() {
+            if meta.is_file() {
+                total = total.saturating_add(meta.len());
+            } else if meta.is_dir() {
+                total = total.saturating_add(dir_size(&path));
+            }
+        }
+    }
+    total
+}
+
+fn collect_exes(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u64)>) {
+    if depth > 2 {
+        return;
+    }
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_file() {
+            if path
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("exe"))
+            {
+                out.push((path, meta.len()));
+            }
+        } else if meta.is_dir() {
+            collect_exes(&path, depth + 1, out);
+        }
+    }
+}
+
+fn extract_zip_and_locate_exe(zip_path: &Path, install_dir: &Path, expected_exe: &str) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let file = std::fs::File::open(zip_path).map_err(|e| format!("Could not open downloaded archive: {e}"))?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
+
+    // Check if all safe file entries live under a single top-level wrapper folder.
+    let mut common_root: Option<String> = None;
+    let mut single_wrapper = true;
+    let mut saw_file = false;
+    for i in 0..archive.len() {
+        let Ok(entry) = archive.by_index(i) else { continue };
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(enclosed) = entry.enclosed_name() else { continue };
+        let comps: Vec<Component<'_>> = enclosed.components().collect();
+        if comps.len() < 2 {
+            single_wrapper = false;
+            break;
+        }
+        let first = comps[0].as_os_str().to_string_lossy().to_string();
+        match &common_root {
+            None => common_root = Some(first),
+            Some(existing) if existing != &first => {
+                single_wrapper = false;
+                break;
+            }
+            Some(_) => {}
+        }
+        saw_file = true;
+    }
+    let strip_root = single_wrapper && saw_file;
+
+    std::fs::create_dir_all(install_dir).map_err(|e| format!("Could not create install folder: {e}"))?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| format!("Could not read archive entry: {e}"))?;
+        let Some(enclosed) = entry.enclosed_name().map(PathBuf::from) else {
+            // Skip any path-traversal or absolute entries.
+            continue;
+        };
+        let rel = if strip_root {
+            let mut comps = enclosed.components();
+            comps.next();
+            let stripped = comps.as_path();
+            if stripped.as_os_str().is_empty() {
+                continue;
+            }
+            stripped.to_path_buf()
+        } else {
+            enclosed
+        };
+        let out_path = install_dir.join(&rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out_path).map_err(|e| format!("Could not create directory: {e}"))?;
+        } else {
+            if let Some(parent) = out_path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| format!("Could not create parent directory: {e}"))?;
+            }
+            let mut out_file = std::fs::File::create(&out_path).map_err(|e| format!("Could not extract file: {e}"))?;
+            std::io::copy(&mut entry, &mut out_file).map_err(|e| format!("Could not write extracted file: {e}"))?;
+        }
+    }
+
+    let mut exes = Vec::new();
+    collect_exes(install_dir, 0, &mut exes);
+    if let Some((exact, _)) = exes.iter().find(|(p, _)| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case(expected_exe))
+    }) {
+        return Ok(exact.clone());
+    }
+    let fallback = exes
+        .into_iter()
+        .filter(|(p, _)| {
+            let name = p
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            !name.starts_with("unins")
+                && !name.starts_with("vcredist")
+                && !name.starts_with("dxsetup")
+                && !name.starts_with("crash")
+        })
+        .max_by_key(|(_, sz)| *sz)
+        .map(|(p, _)| p);
+    fallback.ok_or_else(|| "No executable found inside downloaded archive.".to_string())
 }
 
 pub async fn link_local(app: &AppHandle, slug: &str, exe_path: &str) -> Result<Value, String> {
@@ -900,7 +1568,12 @@ async fn register_and_cache_art(
     let id = lib_id(entry.slug);
     let exe_str = exe_path.to_string_lossy().to_string();
     let dir_str = install_dir.to_string_lossy().to_string();
-    let size_on_disk = std::fs::metadata(exe_path).map(|m| m.len()).unwrap_or(entry.disk_size);
+    let size_on_disk = if entry.is_zip {
+        let s = dir_size(install_dir);
+        if s > 0 { s } else { entry.disk_size }
+    } else {
+        std::fs::metadata(exe_path).map(|m| m.len()).unwrap_or(entry.disk_size)
+    };
 
     let art_dir = library::art_path(app, &id);
     let _ = tokio::fs::create_dir_all(&art_dir).await;
@@ -1465,5 +2138,92 @@ mod tests {
             auto_fullscreen_spec(&json!({ "id": "store3n-other", "source": "store3n", "store3nSlug": "other" })),
             None
         );
+    }
+
+    #[test]
+    fn catalog_entries_have_valid_public_urls_and_shelves() {
+        let expected_slugs = [
+            "donkey-kong-country",
+            "super-mario-world",
+            "zelda-a-link-to-the-past",
+            "zelda-ocarina-of-time",
+            "zelda-majoras-mask",
+            "mario-kart-64",
+            "star-fox-64",
+            "sonic-unleashed",
+        ];
+        assert_eq!(CATALOG.len(), expected_slugs.len());
+        let allowed_hosts = [
+            "https://mario.wiki.gallery/",
+            "https://cdn.wikimg.net/",
+            "https://raw.githubusercontent.com/",
+        ];
+        for slug in expected_slugs {
+            let e = find_entry(slug).unwrap_or_else(|| panic!("missing catalog entry {slug}"));
+            assert!(["snes", "n64", "hd"].contains(&e.shelf), "invalid shelf {}", e.shelf);
+            assert!(e.download_url.starts_with("https://"), "bad download_url for {slug}");
+            assert!(e.repo_url.starts_with("https://github.com/"), "bad repo_url for {slug}");
+            assert!(e.release_url.starts_with("https://github.com/"), "bad release_url for {slug}");
+            assert!(e.fallback_wide.starts_with("https://"), "bad fallback_wide for {slug}");
+            assert!(e.fallback_hero.starts_with("https://"), "bad fallback_hero for {slug}");
+            assert!(e.fallback_capsule.starts_with("https://"), "bad fallback_capsule for {slug}");
+            assert!(!e.screenshots.is_empty(), "no screenshots for {slug}");
+            for (full, thumb) in e.screenshots {
+                assert!(allowed_hosts.iter().any(|h| full.starts_with(h)), "disallowed screenshot host: {full}");
+                assert_eq!(full, thumb);
+            }
+        }
+    }
+
+    #[test]
+    fn search_matches_new_platforms_and_titles() {
+        let hits = |q: &str| -> Vec<&'static str> {
+            let ql = q.to_lowercase();
+            CATALOG
+                .iter()
+                .filter(|e| search_score(e, &ql) > 0)
+                .map(|e| e.slug)
+                .collect()
+        };
+        assert!(hits("zelda").contains(&"zelda-ocarina-of-time"));
+        assert!(hits("zelda").contains(&"zelda-majoras-mask"));
+        assert!(hits("zelda").contains(&"zelda-a-link-to-the-past"));
+        assert!(hits("n64").contains(&"mario-kart-64"));
+        assert!(hits("nintendo 64").contains(&"star-fox-64"));
+        assert!(hits("sonic").contains(&"sonic-unleashed"));
+        assert!(hits("xbox 360").contains(&"sonic-unleashed"));
+        assert!(hits("mario kart").contains(&"mario-kart-64"));
+        assert!(hits("star fox").contains(&"star-fox-64"));
+    }
+
+    #[test]
+    fn extract_zip_and_locate_exe_strips_single_wrapper_and_blocks_traversal() {
+        use std::io::Write;
+        let base = std::env::temp_dir().join(format!("3n-zip-test-{}", now_ms()));
+        let install_dir = base.join("install");
+        let zip_path = base.join("test.zip");
+        std::fs::create_dir_all(&base).unwrap();
+
+        {
+            let f = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("SoH-Wrapper/soh.exe", opts).unwrap();
+            zw.write_all(b"MZ-fake-exe").unwrap();
+            zw.start_file("SoH-Wrapper/readme.txt", opts).unwrap();
+            zw.write_all(b"hello").unwrap();
+            zw.start_file("../evil.txt", opts).unwrap();
+            zw.write_all(b"nope").unwrap();
+            zw.finish().unwrap();
+        }
+
+        let found = extract_zip_and_locate_exe(&zip_path, &install_dir, "soh.exe").unwrap();
+        assert_eq!(found, install_dir.join("soh.exe"));
+        assert!(install_dir.join("soh.exe").is_file());
+        assert!(install_dir.join("readme.txt").is_file());
+        assert!(!base.join("evil.txt").exists());
+        assert!(!install_dir.join("SoH-Wrapper").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

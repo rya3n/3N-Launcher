@@ -97,7 +97,7 @@ pub fn create(app: &AppHandle) -> Option<WebviewWindow> {
         return Some(w);
     }
     let builder = WebviewWindowBuilder::new(app, LABEL, crate::blank_url())
-        .title("PS5 Game Launcher Overlay")
+        .title("3N Launcher Overlay")
         .visible(false)
         .focused(false)
         .transparent(true)

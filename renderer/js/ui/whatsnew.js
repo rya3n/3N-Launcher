@@ -53,7 +53,7 @@ export class WhatsNew {
         h(
           'div',
           { class: 'wn-head' },
-          h('div', { class: 'wn-kicker', text: 'PS5 Game Launcher' }),
+          h('div', { class: 'wn-kicker', text: '3N Launcher' }),
           h('h1', { class: 'wn-title', text: t('What’s New in {v}', { v: this.version }) }),
           h('div', { class: 'wn-sub', text: t('Everything that’s changed since version {v}.', { v: this.notes.from }) })
         ),

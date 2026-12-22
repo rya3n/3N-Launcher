@@ -836,8 +836,12 @@ export class StoreView {
       const shelvesP = api.store3nShelves(lang());
       const feat = page.add(new Strand({ title: t('Featured'), kind: 'wide', cls: 'featured' }));
       const snes = page.add(new Strand({ title: t('Super Nintendo (Recompiled)'), kind: 'tall' }));
+      const n64 = page.add(new Strand({ title: t('Nintendo 64 (Recompiled)'), kind: 'tall' }));
+      const hd = page.add(new Strand({ title: t('Xbox 360 / HD (Recompiled)'), kind: 'tall' }));
       page.fill(feat, shelvesP.then((r) => ({ items: (r && r.featured) || [] })));
       page.fill(snes, shelvesP.then((r) => ({ items: (r && r.snes) || [] })), { hideEmpty: true });
+      page.fill(n64, shelvesP.then((r) => ({ items: (r && r.n64) || [] })), { hideEmpty: true });
+      page.fill(hd, shelvesP.then((r) => ({ items: (r && r.hd) || [] })), { hideEmpty: true });
     } else if (key === 'deals') {
       page = new GridPage(this, {
         load: (start, count) => query({ start, count, sort: SORT.topSellers, filters: { released_only: true, type_filters: games, price_filters: { min_discount_percent: 1 } } }),
@@ -1076,7 +1080,7 @@ export function storeItemOptions(item, anchor) {
   const g = ownedGame(item.appid, item);
   const dlMeta = g && !isInstalled(g) ? downloadButtonMeta(g) : null;
   if (item.source === 'store3n') {
-    const repoUrl = item.repoUrl && String(item.repoUrl).startsWith('https://github.com/rya3n/') ? item.repoUrl : '';
+    const repoUrl = /^https:\/\/github\.com\/(rya3n|snesrev|HarbourMasters|Zelda64Recomp|hedge-dev)\//.test(String(item.repoUrl || '')) ? item.repoUrl : '';
     return optionsMenu({
       title: item.name,
       anchor,

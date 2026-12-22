@@ -614,12 +614,12 @@ async function main() {
           setTimeout(() => {
             if (!state.asleep && state.window.focused !== false) {
               pushNotification({
-                title: 'Enjoying PS5 Game Launcher?',
+                title: 'Enjoying 3N Launcher?',
                 body: 'Leave a star on GitHub to help others find it.',
                 icon: 'star',
                 template: 'A',
                 kind: 'system',
-                url: 'https://github.com/arisqz/PS5-GameLauncher',
+                url: 'https://github.com/rya3n/3N-Launcher',
               });
             }
           }, 6000);

@@ -425,7 +425,7 @@ fn create_window(app: &tauri::AppHandle) -> tauri::Result<WebviewWindow> {
     let fullscreen = setting(app, "fullscreen");
     let fullscreen = util::truthy(&fullscreen) && !std::env::args().any(|a| a == "--windowed");
     let builder = WebviewWindowBuilder::new(app, "main", blank_url())
-        .title("PS5 Game Launcher")
+        .title("3N Launcher")
         .inner_size(1600.0, 900.0)
         .min_inner_size(960.0, 540.0)
         .visible(false)
