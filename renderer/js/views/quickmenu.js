@@ -2364,9 +2364,16 @@ export class QuickMenu {
       rightHtml: () => batteryHtml(p),
       run: settings,
     }));
-    // (An Xbox controller with its battery is in ds already: not again from the browser's list.)
+    // (Controllers already in ds aren't listed again from the browser's list.)
+    const hasDs = ds.some((p) => p.model === 'dualsense' || p.model === 'edge');
+    const hasDs4 = ds.some((p) => p.model === 'dualshock4');
     const xbox = ds.some((p) => p.model === 'xbox');
-    const pads = connectedPads().filter((p) => !(ds.length && /product: 0?(ce6|df2)/i.test(p.id)) && !(xbox && /xinput|xbox/i.test(p.id)));
+    const pads = connectedPads().filter(
+      (p) =>
+        !(hasDs && /product:\s*0?(ce6|df2)/i.test(p.id)) &&
+        !(hasDs4 && (/product:\s*0?(5c4|9cc)/i.test(p.id) || /dualshock|wireless controller/i.test(p.id))) &&
+        !(xbox && /xinput|xbox/i.test(p.id))
+    );
     rows.push(
       ...pads.map((p) => ({
         icon: 'controller',

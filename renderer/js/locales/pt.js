@@ -1851,4 +1851,5 @@ export default {
   "Settings applied. Restart your PC if the controller still disconnects.": "Configurações aplicadas. Reinicie o PC se o controle ainda desconectar.",
   "Could not optimize Bluetooth power": "Não foi possível otimizar a energia do Bluetooth",
   "Administrator permission is required to change Windows Bluetooth power settings.": "É necessária permissão de administrador para alterar as configurações de energia do Bluetooth no Windows.",
+  "DualShock 4 Wireless Controller": "Controle sem fio DualShock 4",
 };

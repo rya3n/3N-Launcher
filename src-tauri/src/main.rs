@@ -8,6 +8,7 @@ mod controller;
 mod data;
 mod debug;
 mod discord;
+mod ds4_battery;
 mod emu_achievements;
 mod emulators;
 mod emus;
@@ -372,6 +373,7 @@ fn main() {
             controller::apply_hotkey(&handle);
             controller::apply_capture_button(&handle);
             bt_keepalive::start(&handle);
+            ds4_battery::start(&handle);
             {
                 let h = handle.clone();
                 tauri::async_runtime::spawn(async move { obs::on_settings(&h).await });
@@ -421,6 +423,7 @@ fn main() {
                 let _ = l.library.lock().unwrap().save();
                 // Closing the helper's stdin makes it resume a paused game and exit.
                 bt_keepalive::stop();
+                ds4_battery::stop();
                 l.system.stop();
             }
             _ => {}

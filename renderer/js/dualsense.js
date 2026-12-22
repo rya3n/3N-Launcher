@@ -31,6 +31,7 @@ export function refreshDualsense() {
 
 export function modelName(p) {
   if (p.model === 'xbox') return p.name || 'Wireless Controller';
+  if (p.model === 'dualshock4') return p.name || 'DualShock 4 Wireless Controller';
   return p.model === 'edge' ? 'DualSense Edge Wireless Controller' : 'DualSense Wireless Controller';
 }
 

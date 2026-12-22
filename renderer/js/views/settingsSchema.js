@@ -528,7 +528,7 @@ function achievementItems() {
 /* DualSense info ---------------------------------------------------- */
 // The same details DualSense Client shows on its device page.
 function dualsenseItems() {
-  const pads = (state.dualsense || []).filter((p) => p.model !== 'xbox');
+  const pads = (state.dualsense || []).filter((p) => p.model !== 'xbox' && p.model !== 'dualshock4');
   if (!pads.length) return [{ type: 'info', label: 'No DualSense connected', value: 'Connect it with USB or Bluetooth' }];
   const yes = (v, on, off) => (v === undefined ? 'Unknown' : v ? on : off);
   const items = [];
@@ -1368,12 +1368,12 @@ export function buildSchema(router) {
             // With passthrough the helper reads them all: its list (Xbox pads too).
             const ds = state.dualsense || [];
             if (!pads.length) for (const p of ds) pads.push({ label: modelName(p), value: p.model === 'xbox' ? 'Xbox / XInput' : 'PlayStation' });
-            // Xbox / XInput controllers' batteries (the helper: GameInput, else XInput).
-            const xbox = ds.filter((p) => p.model === 'xbox');
+            // Xbox / XInput and DualShock 4 batteries.
+            const batteryPads = ds.filter((p) => p.model === 'xbox' || p.model === 'dualshock4');
             return [
               { type: 'header', label: 'Connected' },
               ...(pads.length ? pads.map((p) => ({ type: 'info', label: p.label, value: p.value })) : [{ type: 'info', label: 'No controllers detected', value: 'Press a button' }]),
-              ...(xbox.length ? [{ type: 'header', label: 'Battery Level' }, ...xbox.map((p) => ({ type: 'info', label: modelName(p), value: typeof p.battery === 'number' ? `${batteryText(p)} · ${t(powerLabel(p))}` : t(powerLabel(p)) }))] : []),
+              ...(batteryPads.length ? [{ type: 'header', label: 'Battery Level' }, ...batteryPads.map((p) => ({ type: 'info', label: modelName(p), value: typeof p.battery === 'number' ? `${batteryText(p)} · ${t(powerLabel(p))}` : t(powerLabel(p)) }))] : []),
               {
                 type: 'choice',
                 key: 'prompts',

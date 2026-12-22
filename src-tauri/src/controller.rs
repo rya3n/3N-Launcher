@@ -35,6 +35,7 @@ pub struct ControllerState {
     last_share: AtomicI64,
     last_mute_btn: AtomicI64,
     dualsense: Mutex<Value>,
+    ds4_pads: Mutex<Vec<Value>>,
 }
 
 fn reads_pad(app: &AppHandle) -> bool {
@@ -128,11 +129,11 @@ pub fn on_helper_event(app: &AppHandle, event: &str, msg: Value) {
             }
             send(app, "passthrough:state", next);
         }
-        // DualSense info for Settings › Accessories and the quick menu's battery.
+        // DualSense / Xbox info from syshelper, merged with DS4 battery info from Rust.
         "dualsense" => {
             let pads = if msg["pads"].is_array() { msg["pads"].clone() } else { json!([]) };
-            *launcher(app).controller.dualsense.lock().unwrap() = pads.clone();
-            send(app, "dualsense:state", pads);
+            *launcher(app).controller.dualsense.lock().unwrap() = pads;
+            send(app, "dualsense:state", merged_pads(app));
         }
         _ => {}
     }
@@ -501,17 +502,80 @@ pub async fn set_fallback(app: &AppHandle, on: bool) {
     l.system.keep_pad_forward(keep).await;
 }
 
+fn merge_pad_lists(helper_pads: &Value, ds4_pads: &[Value]) -> Value {
+    let mut out: Vec<Value> = helper_pads.as_array().cloned().unwrap_or_default();
+    let seen: std::collections::HashSet<String> = out
+        .iter()
+        .filter_map(|p| p["path"].as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_ascii_lowercase())
+        .collect();
+    for p in ds4_pads {
+        let key = p["path"].as_str().unwrap_or("").to_ascii_lowercase();
+        if key.is_empty() || !seen.contains(&key) {
+            out.push(p.clone());
+        }
+    }
+    Value::Array(out)
+}
+
+fn merged_pads(app: &AppHandle) -> Value {
+    let c = &launcher(app).controller;
+    let helper = c.dualsense.lock().unwrap().clone();
+    let ds4 = c.ds4_pads.lock().unwrap().clone();
+    merge_pad_lists(&helper, &ds4)
+}
+
+/// Update DS4 battery entries and emit merged `dualsense:state` only on change.
+pub fn set_ds4_pads(app: &AppHandle, pads: Vec<Value>) {
+    let changed = {
+        let l = launcher(app);
+        let mut guard = l.controller.ds4_pads.lock().unwrap();
+        if *guard == pads {
+            false
+        } else {
+            *guard = pads;
+            true
+        }
+    };
+    if changed {
+        send(app, "dualsense:state", merged_pads(app));
+    }
+}
+
 /// refresh: read firmware and MAC from the controllers again.
 pub async fn dualsense_info(app: &AppHandle, refresh: bool) -> Value {
     let l = launcher(app);
     let cur = l.controller.dualsense.lock().unwrap().clone();
-    if !refresh && cur.as_array().is_some_and(|a| !a.is_empty()) {
-        return cur;
+    let ds4_empty = l.controller.ds4_pads.lock().unwrap().is_empty();
+    let need_helper = refresh || cur.as_array().is_none_or(|a| a.is_empty());
+    if need_helper {
+        let got = l.system.request("dualsenseInfo", json!({ "refresh": refresh }), 5000).await.ok().filter(truthy);
+        let v = got.unwrap_or(if cur.is_null() { json!([]) } else { cur });
+        *l.controller.dualsense.lock().unwrap() = v;
     }
-    let got = l.system.request("dualsenseInfo", json!({ "refresh": refresh }), 5000).await.ok().filter(truthy);
-    let v = got.unwrap_or(if cur.is_null() { json!([]) } else { cur });
-    *l.controller.dualsense.lock().unwrap() = v.clone();
-    v
+    if refresh || ds4_empty {
+        crate::ds4_battery::refresh_now(app).await;
+    }
+    merged_pads(app)
+}
+
+#[test]
+fn merge_pad_lists_combines_helper_and_ds4_without_duplicates() {
+    let helper = json!([
+        { "path": r"\\?\hid#ds-1", "model": "dualsense", "battery": 80 },
+        { "model": "xbox", "name": "Xbox Wireless Controller", "battery": 60 }
+    ]);
+    let ds4 = vec![
+        json!({ "path": r"\\?\HID#DS-1", "model": "dualshock4", "battery": 50 }),
+        json!({ "path": r"\\?\hid#ds4-1", "model": "dualshock4", "battery": 95 }),
+    ];
+    let merged = merge_pad_lists(&helper, &ds4);
+    let arr = merged.as_array().unwrap();
+    assert_eq!(arr.len(), 3);
+    assert_eq!(arr[0]["model"], "dualsense");
+    assert_eq!(arr[1]["model"], "xbox");
+    assert_eq!(arr[2]["path"], r"\\?\hid#ds4-1");
 }
 
 /* ---------------- Switch emulator players ---------------- */
