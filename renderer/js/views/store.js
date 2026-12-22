@@ -24,7 +24,7 @@
 
 import { h, escapeHtml, bump } from '../util.js';
 import { icon } from '../icons.js';
-import { state, api, on, isInstalled, pushNotification } from '../state.js';
+import { state, api, on, isInstalled, downloadFor, pushNotification } from '../state.js';
 import { sfx } from '../sound.js';
 import { rumble, mouseActive, getDevice } from '../input.js';
 import { FocusList, mountOverlay } from '../ui/overlay.js';
@@ -33,7 +33,7 @@ import { optionsMenu, filterPanel, infoDialog, screenshotViewer } from '../ui/di
 import { createOSK } from '../ui/osk.js';
 import { renderHints } from '../ui/glyphs.js';
 import { launchGame } from '../ui/gameactions.js';
-import { ACTIVE, startInstall, startXboxProductInstall, startStore3nInstall, linkStore3nLocal, downloadButtonMeta } from '../ui/downloads.js';
+import { ACTIVE, startInstall, startXboxProductInstall, startStore3nInstall, linkStore3nLocal, downloadButtonMeta, primaryDownloadMeta, openDownloadMenu } from '../ui/downloads.js';
 import { t, language } from '../i18n.js';
 
 /* ------------------------------------------------------------------ */
@@ -1222,15 +1222,21 @@ export class StoreAppView {
     const g = ownedGame(this.appid, it);
     if (g && isInstalled(g)) return { label: 'Play', icon: 'play', run: (el) => launchGame(g, { from: el }) };
     if (g) {
+      const dl = downloadFor(g);
+      if (dl && ACTIVE.has(dl.status)) {
+        return { ...primaryDownloadMeta(dl), run: (el) => openDownloadMenu(downloadFor(g) || dl, el, { router: this.router, includeViewDownloads: true }) };
+      }
       const dlMeta = downloadButtonMeta(g);
       return { label: dlMeta.label, icon: dlMeta.icon, withIcon: true, run: () => startInstall(g) };
     }
     if (this.is3n) {
       const dl = (state.downloads.items || []).find((d) => d.appid === `store3n:${this.store3nSlug}` && ACTIVE.has(d.status));
-      if (dl) return { label: dl.status === 'installing' ? 'Installing…' : 'View Download', icon: 'download', withIcon: true, run: () => this.router.open('downloads') };
+      if (dl) return { ...primaryDownloadMeta(dl), run: (el) => openDownloadMenu(dl, el, { router: this.router, includeViewDownloads: true }) };
       return { label: 'Download on 3N Store', icon: 'store3n', withIcon: true, run: () => startStore3nInstall(it || { appid: this.appid, slug: this.store3nSlug, name: '' }) };
     }
     if (this.isXbox) {
+      const dl = (state.downloads.items || []).find((d) => d.appid === `xbox:${String(this.productId || '').toUpperCase()}` && ACTIVE.has(d.status));
+      if (dl) return { ...primaryDownloadMeta(dl), run: (el) => openDownloadMenu(dl, el, { router: this.router, includeViewDownloads: true }) };
       const soon = (it && it.comingSoon) || (this.details && this.details.comingSoon);
       if (soon) return { label: 'Open in the Xbox App', icon: 'download', withIcon: true, run: () => api.downloadsOpenXbox(this.productId) };
       return { label: 'Download', icon: 'download', run: () => startXboxProductInstall(this.productId, (it && it.name) || (this.details && this.details.name) || '') };

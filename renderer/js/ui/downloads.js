@@ -11,6 +11,7 @@ import { api, state, findGame, downloadFor, pushNotification, isInstalled } from
 import { sfx } from '../sound.js';
 import { mouseActive } from '../input.js';
 import { mountOverlay, FocusList } from './overlay.js';
+import { optionsMenu, confirmDialog } from './dialogs.js';
 import { renderHints } from './glyphs.js';
 import { tileArt } from './tiles.js';
 import { t } from '../i18n.js';
@@ -91,6 +92,176 @@ export function fmtSpeed(bytesPerSecond) {
   const megabits = (bytesPerSecond * 8) / 1_000_000;
   if (megabits >= 1000) return `${(megabits / 1000).toFixed(2)} Gb/s`;
   return `${megabits.toFixed(megabits < 1 ? 2 : 1)} Mb/s`;
+}
+
+export function isSteamDownload(d) {
+  return !!d && /^\d+$/.test(String(d.appid || '')) && d.source !== 'epic' && !d.legendary && !d.xbox && !d.store3n;
+}
+
+export function canPauseDownload(d) {
+  return !!d && (d.legendary || d.xbox || isSteamDownload(d));
+}
+
+export function canCancelDownload(d) {
+  return !!d && (d.legendary || d.xbox || d.store3n || isSteamDownload(d));
+}
+
+export function primaryDownloadMeta(d) {
+  if (!d) return { label: 'Downloading…', icon: 'download', withIcon: true };
+  if (d.status === 'paused') return { label: 'Paused', icon: 'pause', withIcon: true };
+  if (d.status === 'installing') return { label: 'Installing…', icon: 'download', withIcon: true };
+  if (d.status === 'queued') return { label: 'Queued', icon: 'download', withIcon: true };
+  if (d.status === 'error') return { label: 'Try Again', icon: 'download', withIcon: true };
+  return { label: 'Downloading…', icon: 'download', withIcon: true };
+}
+
+function cleanErr(err) {
+  return String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+}
+
+export async function pauseDownload(d) {
+  if (!d) return false;
+  try {
+    await api.downloadsControl(d.appid, 'pause');
+    return true;
+  } catch (err) {
+    sfx.error();
+    pushNotification({
+      error: true,
+      title: t("Couldn't pause"),
+      body: `${d.name} · ${t(cleanErr(err))}`,
+      icon: 'info',
+      kind: 'downloads',
+      gameId: d.gameId || undefined,
+    });
+    return false;
+  }
+}
+
+export async function resumeDownload(d) {
+  if (!d) return false;
+  try {
+    if (d.store3n) {
+      await api.downloadsControl(d.appid, 'retry');
+    } else if (d.xbox || d.legendary || isSteamDownload(d)) {
+      await api.downloadsControl(d.appid, 'resume');
+    } else {
+      const g = d.gameId ? findGame(d.gameId) : null;
+      if (g) await startUpdate(g);
+    }
+    return true;
+  } catch (err) {
+    sfx.error();
+    pushNotification({
+      error: true,
+      title: t("Can't download {name}", { name: d.name }),
+      body: t(cleanErr(err)),
+      icon: 'info',
+      kind: 'downloads',
+      gameId: d.gameId || undefined,
+    });
+    return false;
+  }
+}
+
+export async function cancelDownload(d, { onBeforeCancel } = {}) {
+  if (!d) return false;
+  const ok = await confirmDialog(
+    d.install
+      ? {
+          title: t('Cancel and Delete {name}?', { name: d.name }),
+          message: 'The downloaded data will be deleted.',
+          confirmLabel: 'Cancel and Delete',
+          cancelLabel: 'Keep Downloading',
+          danger: true,
+        }
+      : {
+          title: t('Cancel the update for {name}?', { name: d.name }),
+          message: 'The update data downloaded so far will be deleted. The installed game stays on your PC.',
+          confirmLabel: 'Cancel Update',
+          cancelLabel: 'Keep Downloading',
+          danger: true,
+        }
+  );
+  if (!ok) return false;
+  try {
+    if (onBeforeCancel) onBeforeCancel();
+    await api.downloadsControl(d.appid, 'cancel');
+    return true;
+  } catch (err) {
+    sfx.error();
+    pushNotification({
+      error: true,
+      title: t("Couldn't cancel"),
+      body: `${d.name} · ${t(cleanErr(err))}`,
+      icon: 'info',
+      kind: 'downloads',
+      gameId: d.gameId || undefined,
+    });
+    return false;
+  }
+}
+
+export function downloadActionItems(d, { router, onBeforeCancel, onNavigate, includeViewDownloads = false, includeGoToGame = false } = {}) {
+  if (!d) return [];
+  const g = d.gameId ? findGame(d.gameId) : null;
+  const items = [
+    d.status === 'paused' || d.status === 'error'
+      ? {
+          label: d.status === 'error' ? 'Try Again' : 'Resume',
+          icon: d.status === 'error' ? 'download' : 'play',
+          run: () => resumeDownload(d),
+        }
+      : null,
+    (d.status === 'downloading' || d.status === 'queued' || d.status === 'starting') && canPauseDownload(d)
+      ? { label: 'Pause', icon: 'pause', run: () => pauseDownload(d) }
+      : null,
+    d.status !== 'available' && canCancelDownload(d)
+      ? {
+          label: d.install ? 'Cancel and Delete' : 'Cancel Update',
+          icon: 'trash',
+          danger: true,
+          run: () => cancelDownload(d, { onBeforeCancel }),
+        }
+      : null,
+    includeViewDownloads && router
+      ? {
+          label: 'View in Downloads',
+          icon: 'download',
+          run: () => {
+            if (onNavigate) onNavigate();
+            router.open('downloads', { appid: d.appid });
+          },
+        }
+      : null,
+    includeGoToGame && g && router
+      ? {
+          label: 'Go to Game',
+          icon: 'gamepad',
+          run: () => {
+            if (onNavigate) onNavigate();
+            router.open('hub', { id: g.id });
+          },
+        }
+      : null,
+    d.xbox
+      ? { label: 'Open in the Xbox App', icon: 'external', run: () => api.downloadsOpenXbox(d.appid) }
+      : d.legendary || d.store3n
+        ? null
+        : d.source === 'epic'
+          ? { label: 'Open Epic Games Launcher', icon: 'external', run: () => api.downloadsOpenEpic() }
+          : { label: 'Open Steam Downloads', icon: 'steam', run: () => api.downloadsOpenSteam() },
+  ].filter(Boolean);
+  return items;
+}
+
+export function openDownloadMenu(d, anchor, opts = {}) {
+  if (!d) return Promise.resolve(null);
+  return optionsMenu({
+    title: d.name,
+    anchor,
+    items: downloadActionItems(d, opts),
+  });
 }
 
 /** What is happening, in a few words. */
@@ -618,13 +789,16 @@ export function tileDownload(game) {
 
 function paintTile(el, d) {
   const active = !!d && ACTIVE.has(d.status);
+  const paused = active && (d.status === 'paused' || d.status === 'queued');
   el.classList.toggle('active', active);
   el.classList.toggle('available', !!d && (d.status === 'available' || d.status === 'error'));
-  el.classList.toggle('paused', !!d && (d.status === 'paused' || d.status === 'queued'));
+  el.classList.toggle('paused', paused);
   el.classList.toggle('pulse', pulsing(d));
   el.firstChild.style.width = active ? `${Math.max(2, progressOf(d) * 100)}%` : '0';
   if (!!d && !active && !el.querySelector('.tdl-ic')) el.append(h('span', { class: 'tdl-ic', html: icon('download') }));
   else if ((!d || active) && el.querySelector('.tdl-ic')) el.querySelector('.tdl-ic').remove();
+  if (paused && !el.querySelector('.tdl-pause')) el.append(h('span', { class: 'tdl-pause', html: icon('pause') }));
+  else if (!paused && el.querySelector('.tdl-pause')) el.querySelector('.tdl-pause').remove();
 }
 
 /** Bring every tile under root up to date. */

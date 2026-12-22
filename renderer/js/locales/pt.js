@@ -1810,4 +1810,15 @@ export default {
   "Browse 8 curated recompiled PC classics organized across SNES, N64 and Xbox 360 / HD shelves, complete with built-in safe ZIP extraction, automatic full-screen launch and local executable linking.": "Navegue por 8 clássicos recompilados para PC organizados em SNES, N64 e Xbox 360 / HD, com extração ZIP segura integrada, abertura automática em tela cheia e opção de vincular executável local.",
   "Starts Steam silently in lightweight mode (-nochatui -nofriendsui) when closed, applies EcoQoS and RAM trimming to steamwebhelper.exe and EpicWebHelper.exe, and closes them cleanly on exit only if started by the launcher.": "Inicia a Steam silenciosa e enxuta (-nochatui -nofriendsui) quando fechada, aplica EcoQoS e redução de RAM em steamwebhelper.exe e EpicWebHelper.exe, e fecha de forma limpa ao sair apenas se o launcher a abriu.",
   "Refreshed visible branding to 3N Launcher while preserving AGPL-3.0 upstream credit, streamlined Store tabs, fixed parallel artwork cache races and moved disk cache I/O off the main thread.": "Identidade visual atualizada para 3N Launcher preservando o crédito AGPL-3.0 ao projeto original, abas de loja enxutas, correção de concorrência no cache de artes e I/O de disco fora da thread principal.",
+  // PS5 download controls
+  "Cancel and Delete": "Cancelar e excluir",
+  "Cancel and Delete {name}?": "Cancelar e excluir {name}?",
+  "The downloaded data will be deleted.": "Os dados baixados serão excluídos.",
+  "Cancel the update for {name}?": "Cancelar a atualização de {name}?",
+  "The update data downloaded so far will be deleted. The installed game stays on your PC.": "Os dados da atualização baixados até agora serão excluídos. O jogo instalado continua no seu PC.",
+  "View in Downloads": "Ver em Downloads",
+  "Close the game first: Steam restarts in the background to change downloads.": "Feche o jogo primeiro: a Steam reinicia em segundo plano para alterar downloads.",
+  "That download hasn’t started in Steam yet.": "Esse download ainda não começou na Steam.",
+  "Couldn't pause": "Não foi possível pausar",
+  "Couldn't cancel": "Não foi possível cancelar",
 };

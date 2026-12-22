@@ -1066,17 +1066,24 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         // or an Xbox game in the Microsoft Store's install queue ("xbox:<Store ID>").
         "downloads:control" => {
             let appid = s_or_empty(&arg(&args, 0));
+            let action = s_or_empty(&arg(&args, 1));
             if let Some(product) = appid.strip_prefix("xbox:") {
-                crate::xboxinstalls::control(&app, product, &s_or_empty(&arg(&args, 1))).await?;
+                crate::xboxinstalls::control(&app, product, &action).await?;
                 return Ok(steamdownloads::public_state(&app));
             }
             if let Some(slug) = appid.strip_prefix("store3n:") {
-                crate::store3n::control(&app, slug, &s_or_empty(&arg(&args, 1))).await?;
+                crate::store3n::control(&app, slug, &action).await?;
                 return Ok(steamdownloads::public_state(&app));
             }
-            let Some(app_name) = appid.strip_prefix("legendary:") else { return Err("That download can't be changed here.".into()) };
-            crate::legendary::control(&app, app_name, &s_or_empty(&arg(&args, 1)))?;
-            Ok(steamdownloads::public_state(&app))
+            if let Some(app_name) = appid.strip_prefix("legendary:") {
+                crate::legendary::control(&app, app_name, &action)?;
+                return Ok(steamdownloads::public_state(&app));
+            }
+            if !appid.is_empty() && appid.chars().all(|c| c.is_ascii_digit()) {
+                steamdownloads::control(&app, &appid, &action).await?;
+                return Ok(steamdownloads::public_state(&app));
+            }
+            Err("That download can't be changed here.".into())
         }
         "downloads:openSteam" => {
             winapi::open_external("steam://open/downloads");

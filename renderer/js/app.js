@@ -373,6 +373,7 @@ async function main() {
   router.register(new StoreAppView(router));
   // A Steam game's page in the store (Options › View in Steam Store).
   on('open-store', (p) => p && p.appid && router.open('storeapp', { appid: String(p.appid) }));
+  on('open-downloads', (p) => router.open('downloads', p || {}));
   quick = new QuickMenu(router);
   router.quick = quick;
 

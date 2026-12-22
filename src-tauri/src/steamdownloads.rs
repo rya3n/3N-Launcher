@@ -813,12 +813,15 @@ fn items(app: &AppHandle) -> Vec<Value> {
         let stage_total = if a.to_stage != 0.0 { a.to_stage } else { l.started.map(|s| s.stage_total).unwrap_or(0.0) };
         let since = l.started.map(|s| s.at).filter(|t| *t != 0).unwrap_or(l.at);
         let waiting = i.waiting_steam.contains(&a.appid);
+        let is_install = is_fresh_install_flags(a.flags) || game.as_ref().is_some_and(|g| g["installed"] == false);
         out.push((
             since,
             json!({
                 "appid": a.appid,
                 "gameId": game.as_ref().map(|g| g["id"].clone()).unwrap_or(Value::Null),
                 "name": game.as_ref().map(|g| g["name"].clone()).unwrap_or(json!(a.name)),
+                "source": "steam",
+                "install": is_install,
                 "status": status,
                 "phase": phase,
                 "total": total,
@@ -1072,6 +1075,27 @@ pub async fn update(app: &AppHandle, appid: &str) -> Result<Value, String> {
     Ok(json!(true))
 }
 
+fn is_fresh_install_flags(flags: u32) -> bool {
+    flags & INSTALLED == 0
+}
+
+fn patch_state_flags(text: &str, update: impl FnOnce(u32) -> u32) -> Option<(String, u32, u32)> {
+    static FLAGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"("StateFlags"\s+")(\d+)(")"#).unwrap());
+    let m = FLAGS.captures(text)?;
+    let old: u32 = m[2].parse().unwrap_or(0);
+    let new = update(old);
+    let whole = m.get(0)?;
+    let new_text = format!("{}{}{}{}{}", &text[..whole.start()], &m[1], new, &m[3], &text[whole.end()..]);
+    Some((new_text, old, new))
+}
+
+fn reset_manifest_progress(text: &str) -> String {
+    static DL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"("BytesDownloaded"\s+")\d+(")"#).unwrap());
+    static ST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"("BytesStaged"\s+")\d+(")"#).unwrap());
+    let s = DL.replace(text, "${1}0${2}").into_owned();
+    ST.replace(&s, "${1}0${2}").into_owned()
+}
+
 /// Start an update without Steam checking the game's files: mark it started in
 /// its manifest while Steam is closed, then start Steam in the tray. One
 /// restart at a time. False when validate is the better way.
@@ -1083,14 +1107,15 @@ async fn update_by_restart(app: &AppHandle, appid: &str) -> Result<bool, String>
     }
     let a = d(app).inner.lock().unwrap().apps.iter().find(|x| x.appid == appid).cloned();
     let Some(a) = a else { return Ok(false) };
-    if a.flags & INSTALLED == 0 || !launcher(app).monitor.is_empty() {
+    if !launcher(app).monitor.is_empty() {
         return Ok(false);
     }
     if a.flags & UPDATE_RUNNING != 0 {
         return Ok(true); // already going
     }
+    let fresh = is_fresh_install_flags(a.flags);
     let running = steam_process();
-    if running && a.on_disk < QUICK_UPDATE_MIN {
+    if running && !fresh && a.on_disk < QUICK_UPDATE_MIN {
         return Ok(false);
     }
     d(app).restarting_steam.store(running, Ordering::SeqCst);
@@ -1098,13 +1123,8 @@ async fn update_by_restart(app: &AppHandle, appid: &str) -> Result<bool, String>
     let r: Result<bool, String> = async {
         stop_steam(app).await?; // Steam writes its manifests as it closes: change them after
         let text = fs::read_to_string(&a.file).map_err(|e| e.to_string())?;
-        static FLAGS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"("StateFlags"\s+")(\d+)(")"#).unwrap());
-        let Some(m) = FLAGS.captures(&text) else { return Ok(false) };
-        let old: u32 = m[2].parse().unwrap_or(0);
-        let flags = old | UPDATE_STARTED;
+        let Some((new_text, old, flags)) = patch_state_flags(&text, |old| (old & !UPDATE_PAUSED) | UPDATE_REQUIRED | UPDATE_STARTED) else { return Ok(false) };
         if flags != old {
-            let whole = m.get(0).unwrap();
-            let new_text = format!("{}{}{}{}{}", &text[..whole.start()], &m[1], flags, &m[3], &text[whole.end()..]);
             crate::util::atomic_write(Path::new(&a.file), new_text)?;
         }
         start_steam(app).await?;
@@ -1114,6 +1134,178 @@ async fn update_by_restart(app: &AppHandle, appid: &str) -> Result<bool, String>
     .await;
     d(app).restarting_steam.store(false, Ordering::SeqCst);
     r
+}
+
+fn manifest_targets(app: &AppHandle, appid: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for lib in libs(app) {
+        let manifest = crate::util::join(&[&lib, &format!("appmanifest_{appid}.acf")]);
+        if Path::new(&manifest).exists() {
+            out.push((lib, manifest));
+        }
+    }
+    out
+}
+
+fn safe_install_dir(lib: &str, installdir: &str) -> Option<String> {
+    if installdir.is_empty() {
+        return None;
+    }
+    let common = crate::util::join(&[lib, "common"]);
+    let dir = crate::util::resolve(&crate::util::join(&[&common, installdir]));
+    if dir.to_lowercase().starts_with(&format!("{}\\", common.to_lowercase())) {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
+async fn remove_paths(paths: Vec<String>) {
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        for p in paths {
+            let path = Path::new(&p);
+            for _ in 0..4 {
+                let r = if path.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) };
+                if r.is_ok() || !path.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    })
+    .await;
+}
+
+/// Pause, resume or cancel a Steam download or update silently in the background.
+pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), String> {
+    if steam_path(app).is_none() || !valid_appid(appid) {
+        return Err("Steam was not found.".into());
+    }
+    match action {
+        "resume" => update(app, appid).await.map(|_| ()),
+        "pause" => {
+            if !launcher(app).monitor.is_empty() {
+                return Err("Close the game first: Steam restarts in the background to change downloads.".into());
+            }
+            let _one = d(app).restart_queue.lock().await;
+            find_libraries(app);
+            let a = app.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
+            let targets = manifest_targets(app, appid);
+            let Some((_, manifest)) = targets.into_iter().next() else {
+                return Err("That download hasn’t started in Steam yet.".into());
+            };
+            let was_running = steam_process();
+            d(app).restarting_steam.store(was_running, Ordering::SeqCst);
+            publish(app, true);
+            let r: Result<(), String> = async {
+                stop_steam(app).await?;
+                let text = fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
+                if let Some((new_text, old, flags)) = patch_state_flags(&text, |old| (old & !(UPDATE_RUNNING | UPDATE_STARTED)) | UPDATE_PAUSED) {
+                    if flags != old {
+                        crate::util::atomic_write(Path::new(&manifest), new_text)?;
+                    }
+                }
+                {
+                    let mut i = d(app).inner.lock().unwrap();
+                    i.requests.remove(appid);
+                    i.waiting_steam.remove(appid);
+                    i.live.remove(appid);
+                    i.speed.remove(appid);
+                }
+                Ok(())
+            }
+            .await;
+            let restart = if was_running { start_steam(app).await } else { Ok(()) };
+            d(app).restarting_steam.store(false, Ordering::SeqCst);
+            let a = app.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
+            publish(app, true);
+            r?;
+            restart?;
+            Ok(())
+        }
+        "cancel" => {
+            if !launcher(app).monitor.is_empty() {
+                return Err("Close the game first: Steam restarts in the background to change downloads.".into());
+            }
+            let _one = d(app).restart_queue.lock().await;
+            find_libraries(app);
+            let a = app.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
+            {
+                let mut i = d(app).inner.lock().unwrap();
+                i.installs.retain(|(x, _)| x != appid);
+                i.requests.remove(appid);
+                i.waiting_steam.remove(appid);
+                i.live.remove(appid);
+                i.notified.retain(|(x, _)| x != appid);
+                i.speed.remove(appid);
+            }
+            let targets = manifest_targets(app, appid);
+            if targets.is_empty() {
+                publish(app, true);
+                return Ok(());
+            }
+            let was_running = steam_process();
+            d(app).restarting_steam.store(was_running, Ordering::SeqCst);
+            publish(app, true);
+            let mut deleted_fresh = false;
+            let r = stop_steam(app).await;
+            if r.is_ok() {
+                for (lib, manifest) in &targets {
+                    let Ok(text) = fs::read_to_string(manifest) else { continue };
+                    let parsed = vdf::parse(&text);
+                    let state = vdf::get_ci(&parsed, &["AppState"]);
+                    let flags = state.and_then(|s| vdf::str_ci(s, &["StateFlags"])).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+                    let installdir = state.and_then(|s| vdf::str_ci(s, &["installdir"])).unwrap_or_default().to_string();
+                    if is_fresh_install_flags(flags) {
+                        let mut paths = vec![manifest.clone()];
+                        if let Some(dir) = safe_install_dir(lib, &installdir) {
+                            paths.push(dir);
+                        }
+                        for p in [
+                            crate::util::join(&[lib, "downloading", appid]),
+                            crate::util::join(&[lib, "temp", appid]),
+                            crate::util::join(&[lib, "shadercache", appid]),
+                            crate::util::join(&[lib, "workshop", "content", appid]),
+                            crate::util::join(&[lib, "workshop", &format!("appworkshop_{appid}.acf")]),
+                        ] {
+                            paths.push(p);
+                        }
+                        remove_paths(paths).await;
+                        deleted_fresh = true;
+                    } else {
+                        remove_paths(vec![
+                            crate::util::join(&[lib, "downloading", appid]),
+                            crate::util::join(&[lib, "temp", appid]),
+                        ])
+                        .await;
+                        let updated = patch_state_flags(&text, |old| (old & !(UPDATE_RUNNING | UPDATE_STARTED | UPDATE_PAUSED)) | INSTALLED | UPDATE_REQUIRED)
+                            .map(|(t, _, _)| reset_manifest_progress(&t));
+                        if let Some(new_text) = updated {
+                            let _ = crate::util::atomic_write(Path::new(manifest), new_text);
+                        }
+                    }
+                }
+            }
+            let restart = if was_running { start_steam(app).await } else { Ok(()) };
+            d(app).restarting_steam.store(false, Ordering::SeqCst);
+            let a = app.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
+            publish(app, true);
+            if deleted_fresh {
+                let app2 = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    library::scan(&app2, true).await;
+                });
+            }
+            r?;
+            restart?;
+            Ok(())
+        }
+        _ => Err("Unsupported download action.".into()),
+    }
 }
 
 /// Install a game the user owns: Steam's install dialog opens (in front of the
@@ -1599,5 +1791,45 @@ fn auto_update(app: &AppHandle) {
         tauri::async_runtime::spawn(async move {
             let _ = update(&app, &appid).await;
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fresh_install_flag_distinguishes_install_from_update() {
+        assert!(is_fresh_install_flags(UPDATE_REQUIRED | UPDATE_STARTED));
+        assert!(is_fresh_install_flags(UPDATE_REQUIRED | UPDATE_PAUSED));
+        assert!(!is_fresh_install_flags(INSTALLED | UPDATE_REQUIRED | UPDATE_RUNNING));
+        assert!(!is_fresh_install_flags(INSTALLED));
+    }
+
+    #[test]
+    fn patch_state_flags_handles_pause_resume_and_cancel_update() {
+        let sample = "\"AppState\"\n{\n\t\"StateFlags\"\t\t\"1282\"\n\t\"BytesDownloaded\"\t\t\"1234\"\n}\n";
+        let (paused, old, new) = patch_state_flags(sample, |f| (f & !(UPDATE_RUNNING | UPDATE_STARTED)) | UPDATE_PAUSED).unwrap();
+        assert_eq!(old, UPDATE_REQUIRED | UPDATE_RUNNING | UPDATE_STARTED);
+        assert_eq!(new, UPDATE_REQUIRED | UPDATE_PAUSED);
+        assert!(paused.contains("\"StateFlags\"\t\t\"514\""));
+
+        let (resumed, _, r_flags) = patch_state_flags(&paused, |f| (f & !UPDATE_PAUSED) | UPDATE_REQUIRED | UPDATE_STARTED).unwrap();
+        assert_eq!(r_flags, UPDATE_REQUIRED | UPDATE_STARTED);
+        assert!(resumed.contains("\"StateFlags\"\t\t\"1026\""));
+
+        let (cancelled, _, c_flags) = patch_state_flags(sample, |f| (f & !(UPDATE_RUNNING | UPDATE_STARTED | UPDATE_PAUSED)) | INSTALLED | UPDATE_REQUIRED).unwrap();
+        assert_eq!(c_flags, INSTALLED | UPDATE_REQUIRED);
+        assert!(cancelled.contains("\"StateFlags\"\t\t\"6\""));
+    }
+
+    #[test]
+    fn reset_manifest_progress_zeros_download_bytes_only() {
+        let sample = "\"AppState\"\n{\n\t\"BytesToDownload\"\t\t\"5000\"\n\t\"BytesDownloaded\"\t\t\"1234\"\n\t\"BytesToStage\"\t\t\"9000\"\n\t\"BytesStaged\"\t\t\"4567\"\n}\n";
+        let out = reset_manifest_progress(sample);
+        assert!(out.contains("\"BytesToDownload\"\t\t\"5000\""));
+        assert!(out.contains("\"BytesDownloaded\"\t\t\"0\""));
+        assert!(out.contains("\"BytesToStage\"\t\t\"9000\""));
+        assert!(out.contains("\"BytesStaged\"\t\t\"0\""));
     }
 }

@@ -1156,6 +1156,8 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .hdl-text {
   display: flex;
   align-items: baseline;
+  justify-content: space-between;
+  width: 100%;
   gap: 1.6rem;
   font-size: 2.1rem;
 }
@@ -1170,6 +1172,10 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 
 .hub-dl.error .hdl-state {
   color: #ff9a9a;
+}
+
+.hub-dl.paused .hdl-bar i {
+  background: rgba(255, 255, 255, 0.55);
 }
 
 .hdl-bar {
@@ -1212,6 +1218,25 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 
 .tile-dl.paused i {
   background: rgba(255, 255, 255, 0.55);
+}
+
+.tdl-pause {
+  position: absolute;
+  right: 0;
+  bottom: 1.4rem;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 50%;
+  background: rgba(10, 12, 16, 0.78);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0.4rem 1.2rem rgba(0, 0, 0, 0.45);
+}
+
+.tdl-pause svg {
+  width: 1.6rem;
+  height: 1.6rem;
 }
 
 .tile-dl.available {

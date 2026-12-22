@@ -8,7 +8,7 @@ import { api, on, emit, artUrl, state, findGame, pushNotification, downloadFor, 
 import { sfx } from '../sound.js';
 import { optionsMenu, confirmDialog, textDialog, matchDialog, themeTrackDialog } from './dialogs.js';
 import { mountOverlay } from './overlay.js';
-import { startUpdate, startInstall } from './downloads.js';
+import { ACTIVE, startUpdate, startInstall, downloadActionItems } from './downloads.js';
 import { t } from '../i18n.js';
 import { deleteGame, offersDelete } from '../views/storage.js';
 import { pickImage, pickAudio, showGameLocation } from './filebrowser.js';
@@ -585,13 +585,16 @@ async function gameOptionsMenu(game, anchor, { extra = [] } = {}) {
   const running = state.running.has(id);
   const dl = downloadFor(game);
   if (!isInstalled(game)) return notInstalledOptions(game, anchor, dl);
-  // As the PS5's: Close Game first while it runs; no Play (the tile's own button).
+  const dlRouter = { open: (name, params) => emit('open-downloads', name === 'downloads' ? params : {}) };
+  const dlItems = dl && ACTIVE.has(dl.status) ? [...downloadActionItems(dl, { router: dlRouter, includeViewDownloads: true }), { section: true }] : [];
+  // As the PS5's: Close Game first while it runs; active download controls next; no Play (the tile's own button).
   const items = [
     ...extra,
     running ? { label: 'Close Game', icon: 'close', danger: true, run: () => closeRunningGame(findGame(id) || game) } : null,
+    ...dlItems,
     // A Steam update waiting (or one that stopped): start it from here too.
-    dl && (dl.status === 'available' || dl.status === 'error' || dl.status === 'paused')
-      ? { label: dl.status === 'paused' ? 'Resume Update' : 'Update', icon: 'download', run: () => startUpdate(findGame(id) || game) }
+    dl && (dl.status === 'available' || dl.status === 'error')
+      ? { label: dl.status === 'error' ? 'Try Again' : 'Update', icon: 'download', run: () => startUpdate(findGame(id) || game) }
       : null,
     {
       label: game.favorite ? 'Remove from Favorites' : 'Add to Favorites',
@@ -696,10 +699,13 @@ async function gameOptionsMenu(game, anchor, { extra = [] } = {}) {
 /** A Steam or Epic game that isn't on this PC: download it, or tidy up its library entry. */
 function notInstalledOptions(game, anchor, dl) {
   const id = game.id;
+  const dlRouter = { open: (name, params) => emit('open-downloads', name === 'downloads' ? params : {}) };
+  const dlItems = dl && (ACTIVE.has(dl.status) || dl.status === 'error') ? [...downloadActionItems(dl, { router: dlRouter, includeViewDownloads: true }), { section: true }] : [];
   return optionsMenu({
     title: game.name,
     anchor,
     items: [
+      ...dlItems,
       dl ? null : { label: 'Download', icon: 'download', run: () => startInstall(findGame(id) || game) },
       {
         label: game.favorite ? 'Remove from Favorites' : 'Add to Favorites',

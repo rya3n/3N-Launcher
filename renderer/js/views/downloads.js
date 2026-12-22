@@ -15,7 +15,7 @@ import { FocusList, mountOverlay } from '../ui/overlay.js';
 import { optionsMenu, confirmDialog } from '../ui/dialogs.js';
 import { renderHints } from '../ui/glyphs.js';
 import { tileArt } from '../ui/tiles.js';
-import { ACTIVE, statusText, progressOf, sizeLine, fmtSpeed, startUpdate, pulsing, storeBadgeHtml } from '../ui/downloads.js';
+import { ACTIVE, statusText, progressOf, sizeLine, fmtSpeed, openDownloadMenu, pulsing, storeBadgeHtml } from '../ui/downloads.js';
 import { t } from '../i18n.js';
 
 const SECTIONS = [
@@ -305,35 +305,10 @@ export class DownloadsView {
   }
 
   async rowMenu(d, anchor) {
-    const g = d.gameId ? findGame(d.gameId) : null;
-    await optionsMenu({
-      title: d.name,
-      anchor,
-      items: [
-        d.status === 'paused' || d.status === 'error' ? { label: d.status === 'error' ? 'Try Again' : 'Resume', icon: 'download', run: () => (d.store3n ? api.downloadsControl(d.appid, 'retry').catch(() => {}) : g && startUpdate(g)) } : null,
-        // Running through Legendary (src-tauri/src/legendary.rs) or the Microsoft Store's
-        // install service (xboxinstalls.rs): the launcher's own to pause or cancel.
-        (d.legendary || d.xbox) && (d.status === 'downloading' || d.status === 'queued') ? { label: 'Pause', icon: 'pause', run: () => api.downloadsControl(d.appid, 'pause') } : null,
-        (d.legendary || d.xbox || d.store3n) && d.status !== 'available'
-          ? {
-              label: d.install ? 'Cancel Download' : 'Cancel Update',
-              icon: 'close',
-              run: async () => {
-                if (d.install && !(await confirmDialog({ title: t('Cancel the download of {name}?', { name: d.name }), message: 'What has been downloaded so far is deleted.', confirmLabel: 'Cancel Download', cancelLabel: 'Keep Downloading', danger: true }))) return;
-                if (this.batch) this.disarm('Power action cancelled.');
-                api.downloadsControl(d.appid, 'cancel');
-              },
-            }
-          : null,
-        g ? { label: 'Go to Game', icon: 'gamepad', run: () => this.router.open('hub', { id: g.id }) } : null,
-        d.xbox
-          ? { label: 'Open in the Xbox App', icon: 'external', run: () => api.downloadsOpenXbox(d.appid) }
-          : d.legendary || d.store3n
-          ? null
-          : d.source === 'epic'
-            ? { label: 'Open Epic Games Launcher', icon: 'external', run: () => api.downloadsOpenEpic() }
-            : { label: 'Open Steam Downloads', icon: 'steam', run: () => api.downloadsOpenSteam() },
-      ].filter(Boolean),
+    await openDownloadMenu(d, anchor, {
+      router: this.router,
+      includeGoToGame: true,
+      onBeforeCancel: () => this.batch && this.disarm('Power action cancelled.'),
     });
   }
 

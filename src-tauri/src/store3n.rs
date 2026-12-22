@@ -1104,8 +1104,21 @@ pub async fn control(app: &AppHandle, slug: &str, action: &str) -> Result<(), St
     let clean = slug.trim().trim_start_matches("store3n:");
     match action {
         "cancel" => {
-            if let Some(d) = DOWNLOADS.lock().unwrap().remove(clean) {
+            let removed = DOWNLOADS.lock().unwrap().remove(clean);
+            if let Some(d) = removed {
                 d.cancel.store(true, Ordering::SeqCst);
+                if !d.base_dir.trim().is_empty() {
+                    if let Some(entry) = find_entry(clean) {
+                        let (install_dir, default_exe_path) = install_target_paths(&d.base_dir, entry);
+                        let part_path = if entry.is_zip {
+                            install_dir.join(format!("{}.zip.part", entry.slug))
+                        } else {
+                            default_exe_path.with_extension("exe.part")
+                        };
+                        let _ = tokio::fs::remove_file(&part_path).await;
+                        let _ = tokio::fs::remove_dir(&install_dir).await;
+                    }
+                }
             }
             emit_downloads(app);
             Ok(())
@@ -1199,6 +1212,7 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
         let res = run_download(&app_bg, entry, &install_dir, &default_exe_path, &part_path, &cancel).await;
         if cancel.load(Ordering::SeqCst) {
             let _ = tokio::fs::remove_file(&part_path).await;
+            let _ = tokio::fs::remove_dir(&install_dir).await;
             return;
         }
         match res {

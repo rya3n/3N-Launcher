@@ -18,7 +18,7 @@ import { preparePicture } from './pictures.js';
 import { sliderHtml, setSlider, dragSlider } from './slider.js';
 import { sys, mediaCommand, mediaPosition, seekLocal, selectSession, appName, fmtTime } from '../system.js';
 import { t, language } from '../i18n.js';
-import { ACTIVE, statusText, progressOf, fmtLeft, fmtSpeed, startUpdate, startInstall, pulsing, downloadButtonMeta, ownedCopiesOf, storeMeta } from './downloads.js';
+import { ACTIVE, statusText, progressOf, sizeLine, startUpdate, startInstall, pulsing, downloadButtonMeta, primaryDownloadMeta, openDownloadMenu, ownedCopiesOf, storeMeta } from './downloads.js';
 import { ExploreHub } from './explore.js';
 import { hasAchievements, cachedAchievements, achievementsFor, trophyBoxHtml, trophyCardHtml, openAchievements } from './achievements.js';
 import { CLOUD_APPS, cloudLogoEl, launchCloudApp, continueCloudApp, cloudAppOptions } from './cloudapps.js';
@@ -158,8 +158,9 @@ export class HubPanel {
     const g = findGame(this.item.game.id) || this.item.game;
     const d = downloadFor(g);
     const mode = d ? (ACTIVE.has(d.status) ? 'active' : 'update') : isInstalled(g) ? 'play' : 'download';
-    if (mode !== this.dlMode) {
-      // Update ↔ Play: rebuild the buttons (focus stays on the same one).
+    const dlStatus = d ? d.status : null;
+    if (mode !== this.dlMode || dlStatus !== this.dlStatus) {
+      // Update ↔ Play ↔ Paused ↔ Downloading: rebuild the buttons (focus stays on the same one).
       this.setItem({ ...this.item, game: g }, { animate: false });
       this.host.onDownloadsChanged && this.host.onDownloadsChanged();
       return;
@@ -167,19 +168,18 @@ export class HubPanel {
     this.paintDownload(d);
   }
 
-  /** The progress strip under the buttons. */
+  /** The progress strip under the buttons (PS5 layout: status left, sizes/time right). */
   paintDownload(d) {
     const el = this.main.querySelector('.hub-dl');
     if (!el) return;
     const active = !!d && ACTIVE.has(d.status);
+    const paused = active && (d.status === 'paused' || d.status === 'queued');
     el.classList.toggle('show', !!d);
+    el.classList.toggle('paused', paused);
     if (!d) return;
     el.querySelector('.hdl-state').textContent = statusText(d);
-    const bits = [];
-    if (active && d.total) bits.push(`${Math.floor(progressOf(d) * 100)}%`);
-    if (d.status === 'downloading') bits.push(fmtSpeed(d.speed), fmtLeft(d.eta));
-    if (!active && d.total) bits.push(t('{size} to download', { size: fmtBytes(d.total) }));
-    el.querySelector('.hdl-info').textContent = bits.filter(Boolean).join(' · ');
+    const infoText = active && d.total ? sizeLine(d) : !active && d.total ? t('{size} to download', { size: fmtBytes(d.total) }) : '';
+    el.querySelector('.hdl-info').textContent = infoText;
     el.querySelector('.hdl-bar').style.display = active ? '' : 'none';
     el.querySelector('.hdl-bar').classList.toggle('pulse', pulsing(d));
     el.querySelector('.hdl-bar i').style.width = `${Math.max(1, progressOf(d) * 100)}%`;
@@ -257,12 +257,18 @@ export class HubPanel {
     // While it downloads, the button opens Downloads and the strip below shows how far it is.
     const dl = downloadFor(g);
     this.dlMode = dl ? (ACTIVE.has(dl.status) ? 'active' : 'update') : isInstalled(g) ? 'play' : 'download';
+    this.dlStatus = dl ? dl.status : null;
+    const dlRouter = { open: (name, params) => this.host.openView(name, params) };
     const primary = running
       ? { label: 'Continue', icon: 'play', primary: true, run: (el) => launchGame(findGame(g.id) || g, { from: el }) }
       : this.dlMode === 'update'
         ? { label: dl.status === 'error' ? 'Try Again' : 'Update', icon: 'download', primary: true, run: () => (isInstalled(g) ? startUpdate : startInstall)(findGame(g.id) || g) }
         : this.dlMode === 'active'
-          ? { label: dl.status === 'paused' ? 'Resume' : 'View Download', icon: 'download', primary: true, run: () => (dl.status === 'paused' ? startUpdate(findGame(g.id) || g) : this.host.openView('downloads')) }
+          ? {
+              ...primaryDownloadMeta(dl),
+              primary: true,
+              run: (el) => openDownloadMenu(downloadFor(findGame(g.id) || g) || dl, el, { router: dlRouter, includeViewDownloads: true }),
+            }
           : this.dlMode === 'download'
             ? { label: dlMeta.label, icon: dlMeta.icon, withIcon: true, primary: true, run: () => startInstall(findGame(g.id) || g) }
             : { label: 'Play', icon: 'play', primary: true, run: (el) => launchGame(findGame(g.id) || g, { from: el }) };

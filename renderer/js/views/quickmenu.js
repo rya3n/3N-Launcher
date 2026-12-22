@@ -22,7 +22,7 @@ import { renderHints, glyph } from '../ui/glyphs.js';
 import { sliderHtml, setSlider, dragSlider } from '../ui/slider.js';
 import { t } from '../i18n.js';
 import { mainBattery, modelName, powerLabel, batteryIcon } from '../dualsense.js';
-import { statusText as dlStatus, progressOf, fmtLeft, pulsing } from '../ui/downloads.js';
+import { statusText as dlStatus, progressOf, fmtLeft, sizeLine, openDownloadMenu, pulsing } from '../ui/downloads.js';
 import {
   sys,
   watchMedia,
@@ -1412,9 +1412,9 @@ export class QuickMenu {
       if (!d) return;
       const g = d.gameId ? findGame(d.gameId) : null;
       const img = g && gameIconUrl(g);
-      const left = d.status === 'downloading' ? fmtLeft(d.eta) : '';
+      const right = d.total ? sizeLine(d) : d.status === 'downloading' ? fmtLeft(d.eta) : '';
       put(
-        `<span class="qp-dl-cover">${img ? `<img src="${escapeHtml(img)}" alt="">` : icon('download')}</span><span class="qp-text"><span class="qp-label">${escapeHtml(d.name)}</span><span class="qp-dl-line"><span>${escapeHtml(dlStatus(d))}</span><span>${escapeHtml(left)}</span></span><span class="qp-dl-bar${pulsing(d) ? ' pulse' : ''}"><i style="width:${Math.max(d.status === 'downloading' ? 1 : 0, Math.round(progressOf(d) * 1000) / 10)}%"></i></span></span>`
+        `<span class="qp-dl-cover">${img ? `<img src="${escapeHtml(img)}" alt="">` : icon('download')}</span><span class="qp-text"><span class="qp-label">${escapeHtml(d.name)}</span><span class="qp-dl-line"><span>${escapeHtml(dlStatus(d))}</span><span>${escapeHtml(right)}</span></span><span class="qp-dl-bar${pulsing(d) ? ' pulse' : ''}"><i style="width:${Math.max(d.status === 'downloading' ? 1 : 0, Math.round(progressOf(d) * 1000) / 10)}%"></i></span></span>`
       );
       return;
     }
@@ -2548,9 +2548,14 @@ export class QuickMenu {
           ...dls.slice(0, 4).map((d) => ({
             type: 'download',
             download: () => activeDownloads().find((x) => x.appid === d.appid),
-            run: () => {
-              this.close();
-              this.router.open('downloads', { appid: d.appid });
+            run: (el) => {
+              const cur = activeDownloads().find((x) => x.appid === d.appid) || d;
+              return openDownloadMenu(cur, el, {
+                router: this.router,
+                onNavigate: () => this.close(),
+                includeViewDownloads: true,
+                includeGoToGame: true,
+              });
             },
           })),
           list.length ? { type: 'section', label: 'Notifications' } : null,
