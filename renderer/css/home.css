@@ -2375,14 +2375,34 @@ html.font-sst .hub-title.big {
 
 /* A compact version of the game's trophy page, under Play. */
 .hub-card.card-trophies { gap: 1.8rem; }
-.card-trophies .tr-summary { gap: 2rem; }
-.card-trophies .tr-stat { height: 7.2rem; min-width: 7.2rem; gap: .3rem; }
-.card-trophies .tr-stat small { font-size: 1.7rem; }
-.card-trophies .tr-stat b { font-size: 3rem; }
-.card-trophies .tr-tiers { gap: 1rem; margin-left: auto; padding-bottom: .95rem; }
-.card-trophies .tr-tier { gap: .35rem; }
-.card-trophies .tr-tier b { font-size: 1.9rem; }
-.card-trophies .tr-grade { width: 2.8rem; height: 2.8rem; }
+.hub-card.card-trophies .tr-summary { gap: 1.6rem; width: 100%; min-width: 0; }
+.hub-card.card-trophies .tr-stat { flex: 0 0 auto; height: 7.2rem; min-width: auto; gap: .3rem; }
+.hub-card.card-trophies .tr-stat small { font-size: 1.7rem; white-space: nowrap; }
+.hub-card.card-trophies .tr-stat b { font-size: 3rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hub-card.card-trophies .tr-tiers { flex: 0 1 auto; min-width: 0; gap: .9rem; margin-left: auto; padding-bottom: .95rem; justify-content: flex-end; }
+.hub-card.card-trophies .tr-tier { flex: none; gap: .3rem; }
+.hub-card.card-trophies .tr-tier b { font-size: 1.9rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hub-card.card-trophies .tr-grade { width: 2.5rem; height: 2.5rem; }
+
+/* High trophy counts (e.g. 638/638 with 1/33/113/491) stay cleanly aligned without overlap or clipping. */
+.hub-card.card-trophies .tr-summary.tr-dense { gap: 1.2rem; }
+.hub-card.card-trophies .tr-summary.tr-dense .tr-stat { height: 6.6rem; }
+.hub-card.card-trophies .tr-summary.tr-dense .tr-stat small { font-size: 1.6rem; }
+.hub-card.card-trophies .tr-summary.tr-dense .tr-stat b { font-size: 2.55rem; }
+.hub-card.card-trophies .tr-summary.tr-dense .tr-tiers { gap: .75rem; padding-bottom: .75rem; }
+.hub-card.card-trophies .tr-summary.tr-dense .tr-tier { gap: .25rem; }
+.hub-card.card-trophies .tr-summary.tr-dense .tr-tier b { font-size: 1.7rem; }
+.hub-card.card-trophies .tr-summary.tr-dense .tr-grade { width: 2.25rem; height: 2.25rem; }
+
+/* Extreme trophy counts (1000+ achievements, e.g. 1328/1328). */
+.hub-card.card-trophies .tr-summary.tr-xdense { gap: 1rem; }
+.hub-card.card-trophies .tr-summary.tr-xdense .tr-stat { height: 6.2rem; }
+.hub-card.card-trophies .tr-summary.tr-xdense .tr-stat small { font-size: 1.55rem; }
+.hub-card.card-trophies .tr-summary.tr-xdense .tr-stat b { font-size: 2.15rem; }
+.hub-card.card-trophies .tr-summary.tr-xdense .tr-tiers { gap: .6rem; padding-bottom: .65rem; }
+.hub-card.card-trophies .tr-summary.tr-xdense .tr-tier { gap: .2rem; }
+.hub-card.card-trophies .tr-summary.tr-xdense .tr-tier b { font-size: 1.5rem; }
+.hub-card.card-trophies .tr-summary.tr-xdense .tr-grade { width: 2rem; height: 2rem; }
 .tc-feature {
   flex: 1;
   display: flex;

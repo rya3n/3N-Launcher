@@ -324,8 +324,17 @@ function progressBar(sum) {
   return `<span class="tr-bar"><i style="width:${sum.known ? sum.percent : 0}%"></i></span>`;
 }
 
+function summaryDensityClass(sum) {
+  const earnedStr = `${sum.known ? sum.unlocked : '–'}/${sum.total}`;
+  const tiers = GRADES.filter((gr) => gr !== 'platinum' || sum.counts.platinum > 0);
+  const tierDigits = tiers.reduce((acc, gr) => acc + String(sum.counts[gr] || 0).length, 0);
+  if (sum.total >= 1000 || earnedStr.length >= 9 || tierDigits >= 10) return ' tr-xdense';
+  if (sum.total >= 100 || earnedStr.length >= 7 || (tiers.length === 4 && tierDigits >= 7)) return ' tr-dense';
+  return '';
+}
+
 function progressHtml(sum) {
-  return `<div class="tr-summary">
+  return `<div class="tr-summary${summaryDensityClass(sum)}">
     <div class="tr-stat"><small>${escapeHtml(t('Progress'))}</small><b>${sum.known ? sum.percent + '%' : '–'}</b>${progressBar(sum)}</div>
     <div class="tr-stat"><small>${escapeHtml(t('Earned'))}</small><b>${sum.known ? sum.unlocked : '–'}/${sum.total}</b></div>
     ${tierStripHtml(sum.counts, { showZeroPlat: false })}
