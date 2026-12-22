@@ -4,11 +4,11 @@
 // The "game hub" content shown under the carousel (and in the stand-alone hub
 // view): logo, description, Play / options buttons and activity cards.
 
-import { h, escapeHtml, fmtPlaytime, timeAgo, fmtDate, fmtBytes } from '../util.js';
+import { h, sleep, escapeHtml, fmtPlaytime, timeAgo, fmtDate, fmtBytes } from '../util.js';
 import { icon } from '../icons.js';
 import { api, artUrl, state, on, playtimeOf, lastActive, sourceName, gamesIn, sortGames, findGame, downloadFor, isInstalled, pushNotification } from '../state.js';
 import { sfx } from '../sound.js';
-import { FocusList } from './overlay.js';
+import { FocusList, mountOverlay } from './overlay.js';
 import { mouseActive } from '../input.js';
 import { launchGame, gameOptions, isRunning } from './gameactions.js';
 import { addGameFolder, addGameFiles, showGameLocation } from './filebrowser.js';
@@ -33,12 +33,51 @@ const CLOUD_APPS = {
   },
 };
 
-export async function launchCloudApp(kind, mode = 'fullscreen') {
+let cloudLaunching = false;
+
+export async function launchCloudApp(kind, mode = 'fullscreen', { from = null } = {}) {
   const info = CLOUD_APPS[kind];
-  if (!info) return;
-  sfx.select();
+  if (!info || cloudLaunching) return;
+  cloudLaunching = true;
+  sfx.launch();
+  const app = document.getElementById('app');
+  const el = h(
+    'div',
+    { class: 'overlay launch-overlay cloud-launch' },
+    h('div', { class: `launch-bg cloud-bg-${kind}` }),
+    h('div', { class: 'launch-shade' }),
+    h(
+      'div',
+      { class: 'launch-center' },
+      h('div', { class: 'launch-cloud-icon', html: icon(kind) }),
+      h('div', { class: 'launch-title', text: t(info.title) }),
+      h('div', { class: 'launch-status' }, h('div', { class: 'spinner' }), h('span', { text: t('Starting…') }))
+    )
+  );
+  const r = from instanceof Element && from.isConnected ? from.getBoundingClientRect() : null;
+  el.style.setProperty('--lx', `${r && r.width ? r.left + r.width / 2 : window.innerWidth / 2}px`);
+  el.style.setProperty('--ly', `${r && r.height ? r.top + r.height / 2 : window.innerHeight / 2}px`);
+  if (app) app.classList.add('launching');
+  const ctl = mountOverlay(el, () => true, { closeDelay: 700 });
+  const startedAt = performance.now();
+  let blurResolve;
+  let blurredOnce = false;
+  const blurredP = new Promise((res) => (blurResolve = res));
+  const offWin = on('window', (w) => {
+    if (w && w.focused === false && !blurredOnce) {
+      blurredOnce = true;
+      blurResolve();
+    }
+  });
+  let launchOk = false;
   try {
+    await sleep(450);
     await api.cloudLaunch(kind, mode);
+    launchOk = true;
+    const minLeft = Math.max(0, 850 - (performance.now() - startedAt));
+    if (minLeft > 0) await sleep(minLeft);
+    const maxLeft = Math.max(0, 1800 - (performance.now() - startedAt));
+    if (!blurredOnce && maxLeft > 0) await Promise.race([blurredP, sleep(maxLeft)]);
   } catch (err) {
     sfx.error();
     pushNotification({
@@ -48,6 +87,12 @@ export async function launchCloudApp(kind, mode = 'fullscreen') {
       icon: 'info',
       kind: 'system',
     });
+  } finally {
+    offWin();
+    if (app) app.classList.remove('launching');
+    ctl.close();
+    if (!launchOk) await sleep(0);
+    cloudLaunching = false;
   }
 }
 
@@ -58,8 +103,8 @@ export function cloudAppOptions(kind, anchor) {
     title: info.title,
     anchor,
     items: [
-      { label: 'Open in Full Screen', icon: 'maximize', run: () => launchCloudApp(kind, 'fullscreen') },
-      { label: 'Open in Browser', icon: 'external', run: () => launchCloudApp(kind, 'browser') },
+      { label: 'Open in Full Screen', icon: 'maximize', run: () => launchCloudApp(kind, 'fullscreen', { from: anchor }) },
+      { label: 'Open in Browser', icon: 'external', run: () => launchCloudApp(kind, 'browser', { from: anchor }) },
     ],
   });
 }
@@ -450,7 +495,7 @@ export class HubPanel {
     if (!info) return;
     this.cardDefs = [];
     this.actionDefs = [
-      { label: 'Play', icon: 'play', primary: true, run: () => launchCloudApp(kind, 'fullscreen') },
+      { label: 'Play', icon: 'play', primary: true, run: (el) => launchCloudApp(kind, 'fullscreen', { from: el }) },
       { icon: 'more', round: true, label: 'Options', run: (el) => cloudAppOptions(kind, el) },
     ];
     this.main.append(

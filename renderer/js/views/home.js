@@ -768,7 +768,7 @@ export class HomeView {
       sfx.select();
       this.router.open('store', { tab: '3n' });
     } else if (it.type === 'xcloud' || it.type === 'geforcenow') {
-      launchCloudApp(it.type, 'fullscreen');
+      launchCloudApp(it.type, 'fullscreen', { from: el });
     } else if (it.type === 'media-empty') {
       sfx.select();
       this.router.open('library', { tab: 'media' });
