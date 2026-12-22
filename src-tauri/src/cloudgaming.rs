@@ -46,6 +46,15 @@ fn format_running(map: &HashMap<String, ActiveCloud>) -> Value {
     )
 }
 
+fn has_active(map: &HashMap<String, ActiveCloud>) -> bool {
+    !map.is_empty()
+}
+
+pub fn any_running() -> bool {
+    let guard = RUNNING.lock().unwrap();
+    has_active(&guard)
+}
+
 pub fn running_list() -> Value {
     let guard = RUNNING.lock().unwrap();
     format_running(&guard)
@@ -53,6 +62,22 @@ pub fn running_list() -> Value {
 
 fn emit_running(app: &AppHandle) {
     util::send(app, "cloud:running", running_list());
+    games::update_sleep(app);
+}
+
+fn maybe_minimize_launcher(app: &AppHandle, delay_ms: u64) {
+    if setting(app, "onLaunch") != "minimize" {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+        if let Some(w) = app.get_webview_window("main") {
+            if !games::main_focused(&app) {
+                let _ = w.minimize();
+            }
+        }
+    });
 }
 
 fn pid_alive(pid: u32) -> bool {
@@ -223,6 +248,7 @@ pub async fn launch(app: &AppHandle, service: &str, mode: &str) -> Result<Value,
                 .spawn()
                 .map_err(|e| format!("Could not launch {}: {e}", spec.name))?;
             track_child(app, spec, child, "native");
+            maybe_minimize_launcher(app, 1800);
             return Ok(json!({ "started": true, "via": "native", "service": spec.id }));
         }
     }
@@ -237,6 +263,7 @@ pub async fn launch(app: &AppHandle, service: &str, mode: &str) -> Result<Value,
             .map_err(|e| format!("Could not launch {}: {e}", spec.name))?;
         let via = if is_edge { "edge" } else { "chrome" };
         track_child(app, spec, child, via);
+        maybe_minimize_launcher(app, 1800);
         return Ok(json!({
             "started": true,
             "via": via,
@@ -276,16 +303,8 @@ pub async fn focus(app: &AppHandle, service: &str) -> bool {
         .request("focusProc", json!({ "pid": pid }), 3000)
         .await
         .is_ok_and(|v| util::truthy(&v));
-    if ok && setting(app, "onLaunch") == "minimize" {
-        let app = app.clone();
-        tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(250)).await;
-            if let Some(w) = app.get_webview_window("main") {
-                if !games::main_focused(&app) {
-                    let _ = w.minimize();
-                }
-            }
-        });
+    if ok {
+        maybe_minimize_launcher(app, 250);
     }
     ok
 }
@@ -426,5 +445,22 @@ mod tests {
         assert_eq!(arr[0]["via"], "native");
         assert_eq!(arr[1]["id"], "xcloud");
         assert_eq!(arr[1]["since"], 100);
+    }
+
+    #[test]
+    fn any_running_reflects_active_cloud_map() {
+        let mut map = HashMap::new();
+        assert!(!has_active(&map));
+        map.insert(
+            "xcloud".into(),
+            ActiveCloud {
+                id: "xcloud".into(),
+                name: "Xbox Cloud Gaming".into(),
+                pid: 4321,
+                since: 100,
+                via: "edge".into(),
+            },
+        );
+        assert!(has_active(&map));
     }
 }

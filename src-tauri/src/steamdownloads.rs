@@ -1298,7 +1298,13 @@ async fn stop_steam(app: &AppHandle) -> Result<(), String> {
 /// Steam started in the tray and signed in.
 async fn start_steam(app: &AppHandle) -> Result<(), String> {
     let since = now_ms() - 2000;
-    steam_url(app, "-silent").await?;
+    let args = if crate::setting(app, "manageSteam") == true {
+        crate::store_manager::note_steam_game_launch(app).await;
+        crate::store_manager::STEAM_LAUNCH_PREFIX
+    } else {
+        "-silent"
+    };
+    steam_url(app, args).await?;
     for _ in 0..120 {
         sleep(1000).await;
         if signed_in_since(app, since) {

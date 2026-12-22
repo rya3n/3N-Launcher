@@ -309,7 +309,7 @@ fn watch_occlusion(app: &AppHandle) {
 pub fn update_sleep(app: &AppHandle) {
     let l = launcher(app);
     let gen = l.games.sleep_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let idle = !l.monitor.is_empty() && !launcher_in_front(app) && !overlay::visible(app) && !overlay::toast_shown(app);
+    let idle = (!l.monitor.is_empty() || crate::cloudgaming::any_running()) && !launcher_in_front(app) && !overlay::visible(app) && !overlay::toast_shown(app);
     if !idle {
         return set_sleep(app, false);
     }

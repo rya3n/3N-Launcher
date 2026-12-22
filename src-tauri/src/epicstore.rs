@@ -680,7 +680,8 @@ async fn load_shelves(app: &AppHandle, lang: &str) -> Result<ShelvesData, String
     }
 
     let disk_path = cache_dir(app).join(format!("shelves-v2-{locale}-{country}.json"));
-    if let Some(cached) = read_disk_cache(&disk_path) {
+    let read_path = disk_path.clone();
+    if let Some(cached) = tauri::async_runtime::spawn_blocking(move || read_disk_cache(&read_path)).await.ok().flatten() {
         if let (Some(shelves), Some(all_items)) = (cached.get("shelves"), cached["allItems"].as_array()) {
             let data = ShelvesData {
                 shelves: shelves.clone(),
@@ -700,7 +701,8 @@ async fn load_shelves(app: &AppHandle, lang: &str) -> Result<ShelvesData, String
     let data = parse_storefront(&sf_json, fg_json.as_ref(), locale);
 
     let bundle = json!({ "shelves": data.shelves, "allItems": data.all_items });
-    write_disk_cache(&disk_path, &bundle);
+    let write_path = disk_path.clone();
+    let _ = tauri::async_runtime::spawn_blocking(move || write_disk_cache(&write_path, &bundle)).await;
     *SHELVES_MEM.lock().unwrap() = Some((cache_key, Instant::now() + MEM_TTL, data.clone()));
     Ok(data)
 }

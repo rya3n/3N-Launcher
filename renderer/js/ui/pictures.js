@@ -93,8 +93,9 @@ function pump() {
  * caller falls back), 'skipped' when `wanted()` said no before it started.
  */
 export function preparePicture(url, { width = 0, cover = null, contain = null, tint = false, tile = false, wanted = null } = {}) {
-  if (!ok || broken) return Promise.resolve(null);
+  if (!ok || broken || !url) return Promise.resolve(null);
   const resolved = window.appUrl ? window.appUrl(url) : url;
+  if (/^data:image\/svg\+xml\b/i.test(resolved) || /\.svg(?:[?#].*)?$/i.test(resolved)) return Promise.resolve(null);
   return new Promise((resolve) => {
     const job = { msg: { id: ++nextId, url: new URL(resolved, location.href).href, width, cover, contain, tint, tile }, resolve, wanted };
     // A selected game's full-screen picture takes priority over queued tiles.

@@ -726,6 +726,32 @@ fn write_disk_art(path: &Path, map: &HashMap<String, ResolvedArt>) {
     }
 }
 
+static DISK_ART_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
+
+fn merge_disk_art_sync(path: &Path, slug: &str, art: ResolvedArt) {
+    let _guard = DISK_ART_LOCK.lock().unwrap();
+    let mut disk = read_disk_art(path);
+    disk.insert(slug.to_string(), art);
+    write_disk_art(path, &disk);
+}
+
+async fn read_disk_art_entry(path: PathBuf, slug: String) -> Option<ResolvedArt> {
+    tokio::task::spawn_blocking(move || {
+        let _guard = DISK_ART_LOCK.lock().unwrap();
+        read_disk_art(&path).remove(&slug)
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+async fn merge_disk_art_entry(path: PathBuf, slug: String, art: ResolvedArt) {
+    let _ = tokio::task::spawn_blocking(move || {
+        merge_disk_art_sync(&path, &slug, art);
+    })
+    .await;
+}
+
 async fn resolve_art(app: &AppHandle, entry: &CatalogEntry) -> ResolvedArt {
     let cached = ART_MEM.lock().unwrap().get(entry.slug).cloned();
     if let Some((at, mut art)) = cached {
@@ -745,11 +771,9 @@ async fn resolve_art(app: &AppHandle, entry: &CatalogEntry) -> ResolvedArt {
     }
 
     let path = cache_file(app);
-    let mut disk = read_disk_art(&path);
-    if let Some(mut art) = disk.get(entry.slug).cloned() {
+    if let Some(mut art) = read_disk_art_entry(path.clone(), entry.slug.to_string()).await {
         if ensure_local_hero(app, entry, &mut art).await {
-            disk.insert(entry.slug.to_string(), art.clone());
-            write_disk_art(&path, &disk);
+            merge_disk_art_entry(path.clone(), entry.slug.to_string(), art.clone()).await;
         }
         ART_MEM.lock().unwrap().insert(entry.slug.to_string(), (Instant::now(), art.clone()));
         return art;
@@ -784,8 +808,7 @@ async fn resolve_art(app: &AppHandle, entry: &CatalogEntry) -> ResolvedArt {
     // offline startup doesn't pin empty fallbacks for 24h.
     let got_any = art.capsule.is_some() || art.hero.is_some() || art.logo.is_some() || art.grid.is_some();
     if got_any {
-        disk.insert(entry.slug.to_string(), art.clone());
-        write_disk_art(&path, &disk);
+        merge_disk_art_entry(path, entry.slug.to_string(), art.clone()).await;
     }
     ART_MEM.lock().unwrap().insert(entry.slug.to_string(), (Instant::now(), art.clone()));
     art
@@ -2223,6 +2246,28 @@ mod tests {
         assert!(install_dir.join("readme.txt").is_file());
         assert!(!base.join("evil.txt").exists());
         assert!(!install_dir.join("SoH-Wrapper").exists());
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn merge_disk_art_preserves_other_entries_on_parallel_writes() {
+        let base = std::env::temp_dir().join(format!("3n-art-merge-test-{}", now_ms()));
+        let path = base.join("art-v2.json");
+        let a1 = ResolvedArt {
+            hero: Some("https://example.com/a.jpg".into()),
+            ..Default::default()
+        };
+        let a2 = ResolvedArt {
+            hero: Some("https://example.com/b.jpg".into()),
+            ..Default::default()
+        };
+        merge_disk_art_sync(&path, "game-a", a1);
+        merge_disk_art_sync(&path, "game-b", a2);
+
+        let loaded = read_disk_art(&path);
+        assert_eq!(loaded.get("game-a").and_then(|a| a.hero.as_deref()), Some("https://example.com/a.jpg"));
+        assert_eq!(loaded.get("game-b").and_then(|a| a.hero.as_deref()), Some("https://example.com/b.jpg"));
 
         let _ = std::fs::remove_dir_all(&base);
     }

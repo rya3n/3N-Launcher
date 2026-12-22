@@ -13,10 +13,14 @@
 use crate::{launcher, setting, winapi};
 use serde_json::{json, Value};
 use std::{
+    collections::HashSet,
     os::windows::process::CommandExt,
     path::PathBuf,
     process::Command,
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        LazyLock, Mutex,
+    },
     time::Duration,
 };
 use tauri::AppHandle;
@@ -30,6 +34,15 @@ static STARTED_STEAM: AtomicBool = AtomicBool::new(false);
 static STARTED_EPIC: AtomicBool = AtomicBool::new(false);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static LOOP_GEN: AtomicU64 = AtomicU64::new(0);
+static OPTIMIZED_PIDS: LazyLock<Mutex<HashSet<u32>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+fn pids_to_apply(active: &[u32], known: &HashSet<u32>, force_trim: bool) -> Vec<u32> {
+    if force_trim {
+        active.to_vec()
+    } else {
+        active.iter().copied().filter(|pid| !known.contains(pid)).collect()
+    }
+}
 
 fn process_running(procs: &[(u32, u32, String)], exe_name: &str) -> bool {
     procs.iter().any(|(_, _, n)| n.eq_ignore_ascii_case(exe_name))
@@ -104,23 +117,31 @@ fn schedule_optimize_passes(app: &AppHandle) {
     }
 }
 
-pub fn note_steam_game_launch(app: &AppHandle) {
+pub async fn note_steam_game_launch(app: &AppHandle) {
     if setting(app, "manageSteam") != true {
         return;
     }
-    let procs = winapi::processes();
-    if !process_running(&procs, "steam.exe") {
+    let running = tauri::async_runtime::spawn_blocking(|| {
+        process_running(&winapi::processes(), "steam.exe")
+    })
+    .await
+    .unwrap_or(true);
+    if !running {
         STARTED_STEAM.store(true, Ordering::SeqCst);
     }
     schedule_optimize_passes(app);
 }
 
-pub fn note_epic_uri_launch(app: &AppHandle) {
+pub async fn note_epic_uri_launch(app: &AppHandle) {
     if setting(app, "manageEpic") != true {
         return;
     }
-    let procs = winapi::processes();
-    if !process_running(&procs, "EpicGamesLauncher.exe") {
+    let running = tauri::async_runtime::spawn_blocking(|| {
+        process_running(&winapi::processes(), "EpicGamesLauncher.exe")
+    })
+    .await
+    .unwrap_or(true);
+    if !running {
         STARTED_EPIC.store(true, Ordering::SeqCst);
     }
     schedule_optimize_passes(app);
@@ -154,8 +175,15 @@ async fn ensure_steam_started_if_managed(app: &AppHandle) -> bool {
 }
 
 pub async fn optimize_now(app: &AppHandle) {
+    optimize_pass(app, true).await;
+}
+
+async fn optimize_pass(app: &AppHandle, force_trim: bool) {
     let opt_steam = setting(app, "manageSteam") == true;
     let opt_epic = setting(app, "manageEpic") == true;
+    if !opt_steam && !opt_epic && OPTIMIZED_PIDS.lock().unwrap().is_empty() {
+        return;
+    }
     let sys = launcher(app).system.clone();
     if !sys.available() {
         return;
@@ -163,8 +191,24 @@ pub async fn optimize_now(app: &AppHandle) {
     let procs = tauri::async_runtime::spawn_blocking(winapi::processes)
         .await
         .unwrap_or_default();
-    let to_opt = helper_pids_for(&procs, opt_steam, opt_epic);
-    let to_restore = helper_pids_for(&procs, !opt_steam, !opt_epic);
+    let active_opt = helper_pids_for(&procs, opt_steam, opt_epic);
+    let active_restore = helper_pids_for(&procs, !opt_steam, !opt_epic);
+    let alive_pids: HashSet<u32> = procs.iter().map(|(pid, _, _)| *pid).collect();
+
+    let (to_opt, to_restore) = {
+        let mut known = OPTIMIZED_PIDS.lock().unwrap();
+        known.retain(|pid| alive_pids.contains(pid));
+        let to_opt = pids_to_apply(&active_opt, &known, force_trim);
+        let to_restore: Vec<u32> = active_restore
+            .into_iter()
+            .filter(|pid| known.remove(pid))
+            .collect();
+        for pid in &to_opt {
+            known.insert(*pid);
+        }
+        (to_opt, to_restore)
+    };
+
     if !to_opt.is_empty() {
         let _ = sys
             .request(
@@ -196,12 +240,19 @@ pub fn start(app: &AppHandle) {
         }
         ensure_steam_started_if_managed(&app).await;
         tokio::time::sleep(Duration::from_millis(6000)).await;
+        let mut first = true;
         loop {
             if LOOP_GEN.load(Ordering::SeqCst) != gen || STOPPED.load(Ordering::SeqCst) {
                 return;
             }
-            optimize_now(&app).await;
-            tokio::time::sleep(Duration::from_secs(45)).await;
+            let manage_steam = setting(&app, "manageSteam") == true;
+            let manage_epic = setting(&app, "manageEpic") == true;
+            if manage_steam || manage_epic {
+                let force_trim = first || !crate::games::asleep(&app);
+                optimize_pass(&app, force_trim).await;
+                first = false;
+            }
+            tokio::time::sleep(Duration::from_secs(90)).await;
         }
     });
 }
@@ -333,5 +384,16 @@ mod tests {
             json!({ "status": "installing", "epic": true }),
         ];
         assert_eq!(active_store_downloads(&with_both), (true, true));
+    }
+
+    #[test]
+    fn select_pids_to_optimize_skips_known_unless_forced() {
+        let active = vec![101, 102, 103];
+        let mut known = HashSet::new();
+        known.insert(101);
+        known.insert(102);
+
+        assert_eq!(pids_to_apply(&active, &known, false), vec![103]);
+        assert_eq!(pids_to_apply(&active, &known, true), vec![101, 102, 103]);
     }
 }
