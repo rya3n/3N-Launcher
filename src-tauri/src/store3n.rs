@@ -66,6 +66,8 @@ pub struct CatalogEntry {
     pub fallback_hero: &'static str,
     pub fallback_capsule: &'static str,
     pub screenshots: &'static [(&'static str, &'static str)],
+    pub auto_fullscreen_class: Option<&'static str>,
+    pub auto_fullscreen_title_hint: Option<&'static str>,
 }
 
 const DKC_SCREENSHOTS: &[(&str, &str)] = &[
@@ -135,6 +137,8 @@ pub const CATALOG: &[CatalogEntry] = &[CatalogEntry {
     fallback_hero: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/cabana-de-salvamento.webp",
     fallback_capsule: "https://raw.githubusercontent.com/rya3n/donkey-kong-country-pc/main/docs/assets/readme/capa-snes.svg",
     screenshots: DKC_SCREENSHOTS,
+    auto_fullscreen_class: Some("DkcRev1ExperimentalWindow"),
+    auto_fullscreen_title_hint: Some("F11"),
 }];
 
 pub fn lib_id(slug: &str) -> String {
@@ -1179,6 +1183,71 @@ async fn cache_missing_art_bg(app: AppHandle, entry: &'static CatalogEntry) {
     }
 }
 
+fn auto_fullscreen_spec(game: &Value) -> Option<(&'static str, Option<&'static str>)> {
+    if game["source"].as_str() != Some("store3n") {
+        return None;
+    }
+    let slug = game["store3nSlug"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| game["id"].as_str().and_then(|id| id.strip_prefix("store3n-")))?;
+    let entry = find_entry(slug)?;
+    let class = entry.auto_fullscreen_class?;
+    Some((class, entry.auto_fullscreen_title_hint))
+}
+
+/// For Loja 3N games that launch windowed and support native F11 borderless fullscreen
+/// (such as Donkey Kong Country), wait until the main game window is ready and post VK_F11
+/// once (guarded by `winapi::has_caption` so it never toggles fullscreen off).
+pub fn maybe_auto_fullscreen(game: &Value) {
+    let Some((class, title_hint)) = auto_fullscreen_spec(game) else { return };
+    tauri::async_runtime::spawn(async move {
+        const VK_F11: u32 = 0x7A;
+        let started = Instant::now();
+        let mut seen_window = false;
+        loop {
+            if started.elapsed() >= Duration::from_secs(60) {
+                break;
+            }
+            let h = winapi::find_window_by_class(class);
+            if h == 0 {
+                if seen_window || started.elapsed() >= Duration::from_secs(15) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            seen_window = true;
+            if !winapi::is_visible(h) {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+            if let Some(hint) = title_hint {
+                if !winapi::window_text(h).contains(hint) {
+                    tokio::time::sleep(Duration::from_millis(120)).await;
+                    continue;
+                }
+            }
+            if !winapi::has_caption(h) {
+                break;
+            }
+            // Brief grace period so the game's message loop is pumping after UpdateControlsTitle().
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            for _ in 0..4 {
+                if !winapi::is_window(h) || !winapi::has_caption(h) {
+                    break;
+                }
+                let _ = winapi::post_key_down(h, VK_F11);
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+            if winapi::is_window(h) && !winapi::has_caption(h) {
+                winapi::allow_set_foreground(h);
+            }
+            break;
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1367,5 +1436,34 @@ mod tests {
         assert!(dest2.join("banner.jpg").is_file());
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn auto_fullscreen_spec_matches_dkc_only() {
+        let dkc_by_slug = json!({
+            "id": "custom-id",
+            "source": "store3n",
+            "store3nSlug": "donkey-kong-country",
+        });
+        assert_eq!(
+            auto_fullscreen_spec(&dkc_by_slug),
+            Some(("DkcRev1ExperimentalWindow", Some("F11")))
+        );
+
+        let dkc_by_id = json!({
+            "id": "store3n-donkey-kong-country",
+            "source": "store3n",
+        });
+        assert_eq!(
+            auto_fullscreen_spec(&dkc_by_id),
+            Some(("DkcRev1ExperimentalWindow", Some("F11")))
+        );
+
+        assert_eq!(auto_fullscreen_spec(&json!({ "id": "steam-123", "source": "steam" })), None);
+        assert_eq!(auto_fullscreen_spec(&json!({ "id": "epic-abc", "source": "epic" })), None);
+        assert_eq!(
+            auto_fullscreen_spec(&json!({ "id": "store3n-other", "source": "store3n", "store3nSlug": "other" })),
+            None
+        );
     }
 }

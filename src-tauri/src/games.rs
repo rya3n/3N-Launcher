@@ -728,6 +728,7 @@ pub async fn launch(app: &AppHandle, id: &str) -> Result<Value, String> {
     };
     // Only a successful handoff counts as a play. This also saves a newly found direct target.
     library::note_launch(app, id);
+    crate::store3n::maybe_auto_fullscreen(&g);
     monitor::poke(app, 300);
     let app2 = app.clone();
     let id2 = id.to_string();

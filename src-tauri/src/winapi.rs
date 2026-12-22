@@ -337,6 +337,38 @@ pub fn has_caption(h: isize) -> bool {
     h != 0 && unsafe { (GetWindowLongPtrW(h, GWL_STYLE) & WS_CAPTION) == WS_CAPTION }
 }
 
+pub fn find_window_by_class(class: &str) -> isize {
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::FindWindowW;
+    if class.is_empty() {
+        return 0;
+    }
+    unsafe { FindWindowW(&HSTRING::from(class), PCWSTR::null()).map(|h| h.0 as isize).unwrap_or(0) }
+}
+
+pub fn window_text(h: isize) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    if h == 0 {
+        return String::new();
+    }
+    let mut buf = [0u16; 512];
+    let n = unsafe { GetWindowTextW(hwnd(h), &mut buf) };
+    if n <= 0 {
+        String::new()
+    } else {
+        String::from_utf16_lossy(&buf[..n as usize])
+    }
+}
+
+pub fn post_key_down(h: isize, vk: u32) -> bool {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_KEYDOWN};
+    if h == 0 {
+        return false;
+    }
+    unsafe { PostMessageW(Some(hwnd(h)), WM_KEYDOWN, WPARAM(vk as usize), LPARAM(0)).is_ok() }
+}
+
 /// The page keeps its size while the window is minimized. Windows sizes a
 /// minimized window's client area to 160 × 28, and the WebView followed it:
 /// the page was laid out at that size and, back from the game, laid out and
