@@ -7,6 +7,28 @@
 // The text is English, translated like the rest of the interface (t()).
 
 export const NOTES = {
+  '2.1.0': {
+    from: '2.0.2',
+    summary: [
+      ['Xbox Cloud Gaming & GeForce NOW', 'Full-screen cloud gaming with PS5-style launch splash, hero art, Quick Menu controls and launcher sleep.'],
+      ['Expanded 3N Store', '8 curated recompiled classics across SNES, N64 and Xbox 360 / HD with built-in ZIP installer and auto full-screen launch.'],
+      ['Managed Background Stores', 'Silent lightweight Steam startup, EcoQoS & RAM trimming for Steam/Epic web helpers, and clean shutdown on exit.'],
+      ['3N Launcher Identity & Performance', 'Unified 3N Launcher branding, cleaner Store tabs, race-free artwork caching and lighter background I/O.'],
+    ],
+    sections: [
+      {
+        id: 'highlights',
+        icon: 'sparkle',
+        title: 'Highlights',
+        items: [
+          ['Xbox Cloud Gaming & GeForce NOW', 'Launch Xbox Cloud Gaming and GeForce NOW in full screen with a quick PS5-style splash screen, thematic hero artwork, running status, Quick Menu controls (Return / Close), and launcher sleep while playing.'],
+          ['Expanded 3N Store', 'Browse 8 curated recompiled PC classics organized across SNES, N64 and Xbox 360 / HD shelves, complete with built-in safe ZIP extraction, automatic full-screen launch and local executable linking.'],
+          ['Managed Background Stores', 'Starts Steam silently in lightweight mode (-nochatui -nofriendsui) when closed, applies EcoQoS and RAM trimming to steamwebhelper.exe and EpicWebHelper.exe, and closes them cleanly on exit only if started by the launcher.'],
+          ['3N Launcher Identity & Performance', 'Refreshed visible branding to 3N Launcher while preserving AGPL-3.0 upstream credit, streamlined Store tabs, fixed parallel artwork cache races and moved disk cache I/O off the main thread.'],
+        ],
+      },
+    ],
+  },
   '2.0.2': {
     from: '2.0.1',
     summary: [
