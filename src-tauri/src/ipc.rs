@@ -229,6 +229,9 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             if has("vibrationIntensity") {
                 controller::apply_gain(&app);
             }
+            if has("keepControllerAwake") {
+                crate::bt_keepalive::apply(&app);
+            }
             if let Some(fs) = patch.get("fullscreen") {
                 if let Some(w) = app.get_webview_window("main") {
                     let _ = w.set_fullscreen(truthy(fs));
@@ -936,6 +939,8 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             };
             l.system.request(cmd, json!({}), 10000).await
         }
+        "bt:powerStatus" => Ok(crate::bt_keepalive::bt_power_status().await),
+        "bt:optimizePower" => crate::bt_keepalive::optimize_bt_power().await,
 
         /* ---------------- Updates, friends, Discord ---------------- */
         "update:state" => Ok(updater::public_state(&app)),

@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod achievements;
+mod bt_keepalive;
 mod cloudgaming;
 mod controller;
 mod data;
@@ -370,6 +371,7 @@ fn main() {
             }
             controller::apply_hotkey(&handle);
             controller::apply_capture_button(&handle);
+            bt_keepalive::start(&handle);
             {
                 let h = handle.clone();
                 tauri::async_runtime::spawn(async move { obs::on_settings(&h).await });
@@ -418,6 +420,7 @@ fn main() {
                 let _ = l.settings.lock().unwrap().save();
                 let _ = l.library.lock().unwrap().save();
                 // Closing the helper's stdin makes it resume a paused game and exit.
+                bt_keepalive::stop();
                 l.system.stop();
             }
             _ => {}

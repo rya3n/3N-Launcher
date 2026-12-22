@@ -235,6 +235,8 @@
     btPair: 'bt:pair',
     btUnpair: 'bt:unpair',
     btScan: 'bt:scan',
+    btPowerStatus: 'bt:powerStatus',
+    btOptimizePower: 'bt:optimizePower',
     cacheSize: 'cache:size',
     dataDir: 'app:dataDir',
 

@@ -36,6 +36,7 @@
   "prompts": "auto",
   "vibration": true,
   "vibrationIntensity": "weak",
+  "keepControllerAwake": true,
   "autoUpdateCheck": true,
   "steamAchievements": true,
   "emulatorAchievements": true,

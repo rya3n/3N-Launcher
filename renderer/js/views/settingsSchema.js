@@ -63,6 +63,53 @@ import { t } from '../i18n.js';
 const onOff = (key, label, desc) => ({ type: 'toggle', key, label, desc });
 
 
+/* Bluetooth controller power management ------------------------------ */
+let btPower = null;
+let btPowerBusy = false;
+async function loadBtPower() {
+  if (!api.btPowerStatus) return;
+  try {
+    btPower = (await api.btPowerStatus()) || null;
+    emit('bt-power');
+  } catch {}
+}
+async function optimizeBtPower() {
+  if (btPowerBusy || !api.btOptimizePower) return;
+  const ok = await confirmDialog({
+    title: 'Optimize Windows Bluetooth Power?',
+    message: 'This disables USB Selective Suspend and Windows power saving on Bluetooth adapters, HID controllers and USB Root Hubs so controllers do not disconnect while idle. Windows will ask for administrator permission.',
+    confirmLabel: 'Optimize',
+  });
+  if (!ok) return;
+  btPowerBusy = true;
+  emit('bt-power');
+  try {
+    btPower = (await api.btOptimizePower()) || btPower;
+    pushNotification({
+      template: 'A',
+      title: 'Bluetooth power optimized',
+      body: btPower && btPower.optimized
+        ? 'Windows power saving is now disabled for Bluetooth controllers.'
+        : 'Settings applied. Restart your PC if the controller still disconnects.',
+      icon: 'bluetooth',
+      kind: 'controller',
+    });
+  } catch (err) {
+    const msg = String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+    pushNotification({
+      error: true,
+      template: 'A',
+      title: 'Could not optimize Bluetooth power',
+      body: t(msg),
+      icon: 'info',
+      kind: 'controller',
+    });
+  } finally {
+    btPowerBusy = false;
+    emit('bt-power');
+  }
+}
+
 let gpuMenuBusy = false;
 async function chooseLauncherGpu(anchor) {
   if (gpuMenuBusy) return;
@@ -1313,6 +1360,7 @@ export function buildSchema(router) {
       sections: [
         {
           label: 'Controllers',
+          onEnter: () => loadBtPower(),
           items: () => {
             // With passthrough on the launcher doesn't use the browser's controller list (see input.js):
             // DualSense controllers come from the helper then.
@@ -1348,6 +1396,28 @@ export function buildSchema(router) {
                   { value: 'weak', label: 'Weak' },
                 ],
                 desc: 'How strong the vibration and the DualSense’s haptic feedback are in the launcher. With Block Controller in Games on, games get the same.',
+              },
+              { type: 'header', label: 'Bluetooth Power' },
+              onOff(
+                'keepControllerAwake',
+                'Keep Bluetooth Controller Awake',
+                'Keeps Windows awake and sends silent keepalive packets to PlayStation Bluetooth controllers (DualShock 4 / DualSense) while the launcher or a launched game is active, without changing lightbar or vibration.'
+              ),
+              {
+                type: 'action',
+                icon: 'bluetooth',
+                label: 'Optimize Windows Bluetooth Power',
+                value: btPowerBusy
+                  ? 'Optimizing…'
+                  : btPower === null
+                    ? 'Checking…'
+                    : btPower.optimized
+                      ? 'Optimized'
+                      : 'Power saving active',
+                valueClass: btPower && btPower.optimized && !btPowerBusy ? 'ok' : '',
+                disabled: btPowerBusy,
+                desc: 'Disables USB Selective Suspend and Windows power saving on Bluetooth adapters, HID controllers and USB Root Hubs (requires administrator permission).',
+                run: () => optimizeBtPower(),
               },
             ];
           },
