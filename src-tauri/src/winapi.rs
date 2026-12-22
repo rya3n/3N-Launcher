@@ -323,6 +323,23 @@ pub fn minimize_quietly(h: isize) {
     }
 }
 
+/// Minimize a Steam client window (main desktop or Big Picture) without
+/// activating it, falling back to a posted `WM_SYSCOMMAND/SC_MINIMIZE` because
+/// Chromium/CEF windows sometimes ignore `ShowWindowAsync` alone.
+pub fn minimize_steam_window(h: isize) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        PostMessageW, ShowWindowAsync, SC_MINIMIZE, SW_SHOWMINNOACTIVE, WM_SYSCOMMAND,
+    };
+    if h == 0 || !is_window(h) || is_iconic(h) {
+        return;
+    }
+    unsafe {
+        let _ = ShowWindowAsync(hwnd(h), SW_SHOWMINNOACTIVE);
+        let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_MINIMIZE as usize), LPARAM(0));
+    }
+}
+
 pub fn is_window(h: isize) -> bool {
     h != 0 && unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(hwnd(h))).as_bool() }
 }
@@ -1029,5 +1046,6 @@ mod tests {
     fn topmost_and_zorder_helpers_handle_zero_hwnd() {
         assert!(!is_topmost(0));
         place_below_topmost(0);
+        minimize_steam_window(0);
     }
 }

@@ -284,7 +284,7 @@ fn suppress_steam_popups(game_hwnd: Option<isize>, overlay_hwnd: isize) -> bool 
     let mut suppressed = false;
     for sh in winapi::steam_client_windows() {
         if Some(sh) != game_hwnd {
-            winapi::minimize_quietly(sh);
+            winapi::minimize_steam_window(sh);
             suppressed = true;
         }
     }
@@ -475,14 +475,14 @@ pub async fn show(app: &AppHandle, info: Value) {
     tauri::async_runtime::spawn(async move {
         let mut ticks = 0u32;
         loop {
-            let sleep_ms = if ticks < 20 { 100 } else { 400 };
+            let sleep_ms = if ticks < 35 { 60 } else { 350 };
             ticks = ticks.saturating_add(1);
             tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
             let l = launcher(&app);
             if !visible(&app) || state(&app).focus_gen.load(Ordering::SeqCst) != token {
                 return;
             }
-            let popped = has_session && suppress_steam_popups(session_game, hwnd);
+            let popped = suppress_steam_popups(session_game, hwnd);
             let fg = l.system.foreground().await;
             if visible(&app) && state(&app).focus_gen.load(Ordering::SeqCst) == token && (popped || fg.is_some_and(|f| f["hwnd"].as_i64() != Some(hwnd as i64))) {
                 l.system.focus_window(hwnd).await;

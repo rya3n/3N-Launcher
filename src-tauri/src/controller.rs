@@ -8,7 +8,7 @@ use crate::{emulators, emus, games, launcher, library, obs, overlay, setting};
 use serde_json::{json, Value};
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicI64, Ordering},
+        atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
         Mutex,
     },
     time::Duration,
@@ -34,6 +34,7 @@ pub struct ControllerState {
     last_guide: AtomicI64,
     last_share: AtomicI64,
     last_mute_btn: AtomicI64,
+    steam_guard_gen: AtomicU64,
     dualsense: Mutex<Value>,
     ds4_pads: Mutex<Vec<Value>>,
 }
@@ -162,6 +163,101 @@ pub fn set_mute_led(app: &AppHandle, muted: bool) {
     });
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum GuideAction {
+    CloseOverlay,
+    ToggleLauncherMenu { suppress_steam: bool, restore_launcher: bool },
+    ShowLauncherOnly,
+    ShowOverlay,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decide_guide_action(
+    overlay_visible: bool,
+    overlay_enabled: bool,
+    launcher_in_front: bool,
+    has_session: bool,
+    fg_is_steam: bool,
+    main_visible_not_iconic: bool,
+    recent_main_focus: bool,
+    manage_steam: bool,
+) -> GuideAction {
+    if overlay_visible {
+        return GuideAction::CloseOverlay;
+    }
+    if launcher_in_front {
+        return GuideAction::ToggleLauncherMenu { suppress_steam: true, restore_launcher: false };
+    }
+    if !has_session && fg_is_steam && (recent_main_focus || main_visible_not_iconic || manage_steam) {
+        return GuideAction::ToggleLauncherMenu { suppress_steam: true, restore_launcher: true };
+    }
+    if !has_session && recent_main_focus && main_visible_not_iconic {
+        return GuideAction::ToggleLauncherMenu { suppress_steam: true, restore_launcher: true };
+    }
+    if !overlay_enabled {
+        return GuideAction::ShowLauncherOnly;
+    }
+    GuideAction::ShowOverlay
+}
+
+enum SteamGuardTarget {
+    Launcher,
+    Game(Option<isize>),
+}
+
+/// Suppresses Steam desktop / Big Picture popups triggered by the PS/Guide button
+/// for ~2 s after a press, keeping focus on the launcher or active game.
+fn spawn_steam_popup_guard(app: AppHandle, target: SteamGuardTarget) {
+    let gen = launcher(&app).controller.steam_guard_gen.fetch_add(1, Ordering::SeqCst) + 1;
+    let game_hwnd = match target {
+        SteamGuardTarget::Game(h) => h,
+        SteamGuardTarget::Launcher => None,
+    };
+    let is_launcher = matches!(target, SteamGuardTarget::Launcher);
+
+    // Immediate pass before Steam finishes raising its window.
+    for sh in crate::winapi::steam_client_windows() {
+        if Some(sh) != game_hwnd {
+            crate::winapi::minimize_steam_window(sh);
+        }
+    }
+
+    tauri::async_runtime::spawn(async move {
+        for tick in 0..34u32 {
+            if tick > 0 {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+            }
+            if launcher(&app).controller.steam_guard_gen.load(Ordering::SeqCst) != gen {
+                return;
+            }
+            if is_launcher && overlay::visible(&app) {
+                return;
+            }
+            let mut popped = false;
+            for sh in crate::winapi::steam_client_windows() {
+                if Some(sh) != game_hwnd {
+                    crate::winapi::minimize_steam_window(sh);
+                    popped = true;
+                }
+            }
+            let fg = crate::winapi::foreground_hwnd();
+            let steam_fg = fg != 0 && crate::winapi::is_steam_client_window(fg) && Some(fg) != game_hwnd;
+            if popped || steam_fg {
+                if is_launcher {
+                    if !games::launcher_in_front(&app) {
+                        games::show_launcher(&app, None).await;
+                    }
+                } else if !overlay::visible(&app) {
+                    if let Some(gh) = game_hwnd.filter(|&h| h != 0 && crate::winapi::is_window(h)) {
+                        let sys = launcher(&app).system.clone();
+                        let _ = sys.focus_window(gh).await;
+                    }
+                }
+            }
+        }
+    });
+}
+
 /// Guide / PS button and Ctrl+Alt+Home.
 pub fn on_guide(app: &AppHandle) {
     let c = &launcher(app).controller;
@@ -170,23 +266,66 @@ pub fn on_guide(app: &AppHandle) {
         return;
     }
     c.last_guide.store(now, Ordering::SeqCst);
-    if overlay::visible(app) {
-        overlay::request_close(app);
-        return;
-    }
-    if games::launcher_in_front(app) {
-        send_to(app, "main", "pad:action", "guide");
-        return;
-    }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if setting(&app, "overlay") == false {
-            games::show_launcher(&app, None).await;
-        } else {
-            let running = launcher(&app).monitor.list();
-            overlay::show(&app, json!({ "running": running })).await;
+
+    let l = launcher(app);
+    let overlay_visible = overlay::visible(app);
+    let overlay_enabled = setting(app, "overlay") != false;
+    let launcher_in_front = games::launcher_in_front(app);
+    let has_session = !l.monitor.is_empty() || crate::cloudgaming::any_running();
+    let fg = crate::winapi::foreground_hwnd();
+    let fg_is_steam = fg != 0 && crate::winapi::is_steam_client_window(fg);
+    let main_visible = games::main_visible_not_iconic(app);
+    let recent_focus = games::recently_focused_main(app, 2500);
+    let manage_steam = setting(app, "manageSteam") != false;
+
+    match decide_guide_action(
+        overlay_visible,
+        overlay_enabled,
+        launcher_in_front,
+        has_session,
+        fg_is_steam,
+        main_visible,
+        recent_focus,
+        manage_steam,
+    ) {
+        GuideAction::CloseOverlay => {
+            let game_h = overlay::game_window(app)
+                .map(|h| h as isize)
+                .filter(|&h| h != 0 && !crate::winapi::is_steam_client_window(h))
+                .or_else(|| overlay::active_session_hwnd(app));
+            overlay::request_close(app);
+            spawn_steam_popup_guard(app.clone(), SteamGuardTarget::Game(game_h));
         }
-    });
+        GuideAction::ToggleLauncherMenu { suppress_steam, restore_launcher } => {
+            if suppress_steam {
+                spawn_steam_popup_guard(app.clone(), SteamGuardTarget::Launcher);
+            }
+            if restore_launcher {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    games::show_launcher(&app, None).await;
+                    send_to(&app, "main", "pad:action", "guide");
+                });
+            } else {
+                send_to(app, "main", "pad:action", "guide");
+            }
+        }
+        GuideAction::ShowLauncherOnly => {
+            spawn_steam_popup_guard(app.clone(), SteamGuardTarget::Launcher);
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                games::show_launcher(&app, None).await;
+            });
+        }
+        GuideAction::ShowOverlay => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let running = launcher(&app).monitor.list();
+                let cloud = crate::cloudgaming::running_list();
+                overlay::show(&app, json!({ "running": running, "cloudRunning": cloud })).await;
+            });
+        }
+    }
 }
 
 /// Captures: the Create button opens the capture menu, a bar over the game
@@ -710,4 +849,48 @@ pub async fn prepare_emu_launch(app: &AppHandle, g: &Value) -> Result<Option<Str
 #[allow(dead_code)]
 pub async fn sleep_ms(ms: u64) {
     tokio::time::sleep(Duration::from_millis(ms)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decide_guide_action_keeps_focus_in_launcher_and_blocks_steam_hijack() {
+        // 1. Overlay open always closes it.
+        assert_eq!(
+            decide_guide_action(true, true, false, true, true, true, true, true),
+            GuideAction::CloseOverlay
+        );
+        // 2. Launcher in front toggles its own menu with Steam suppression.
+        assert_eq!(
+            decide_guide_action(false, true, true, false, false, true, true, true),
+            GuideAction::ToggleLauncherMenu { suppress_steam: true, restore_launcher: false }
+        );
+        // 3. No game running and Steam jumped to front while launcher was recently focused/visible.
+        assert_eq!(
+            decide_guide_action(false, true, false, false, true, true, true, false),
+            GuideAction::ToggleLauncherMenu { suppress_steam: true, restore_launcher: true }
+        );
+        // 4. No game running and Steam jumped to front with manageSteam enabled.
+        assert_eq!(
+            decide_guide_action(false, true, false, false, true, false, false, true),
+            GuideAction::ToggleLauncherMenu { suppress_steam: true, restore_launcher: true }
+        );
+        // 5. No game running, launcher visible and just lost focus (even to another window).
+        assert_eq!(
+            decide_guide_action(false, true, false, false, false, true, true, false),
+            GuideAction::ToggleLauncherMenu { suppress_steam: true, restore_launcher: true }
+        );
+        // 6. Active game session opens the in-game overlay even if Steam briefly grabbed focus.
+        assert_eq!(
+            decide_guide_action(false, true, false, true, true, false, false, true),
+            GuideAction::ShowOverlay
+        );
+        // 7. Active game session with overlay disabled brings the launcher forward.
+        assert_eq!(
+            decide_guide_action(false, false, false, true, false, false, false, true),
+            GuideAction::ShowLauncherOnly
+        );
+    }
 }

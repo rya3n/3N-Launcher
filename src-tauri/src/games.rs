@@ -39,6 +39,8 @@ pub struct GamesState {
     sleep_gen: AtomicU64,
     /// Last focus state the window events were sent for.
     main_focused: AtomicBool,
+    /// Last timestamp (ms) when the launcher window had or lost foreground focus.
+    last_main_focus_at: AtomicI64,
     last_playtime_refresh: AtomicI64,
     quitting: AtomicBool,
     /// The page was told the window is out of sight (update_occlusion), and
@@ -83,6 +85,21 @@ pub fn main_minimized(app: &AppHandle) -> bool {
 pub fn launcher_in_front(app: &AppHandle) -> bool {
     let h = main_hwnd(app);
     h != 0 && winapi::is_visible(h) && !winapi::is_iconic(h) && winapi::foreground_hwnd() == h
+}
+
+/// True when the launcher window is visible on screen and not minimized.
+pub fn main_visible_not_iconic(app: &AppHandle) -> bool {
+    let h = main_hwnd(app);
+    h != 0 && winapi::is_visible(h) && !winapi::is_iconic(h)
+}
+
+/// True when the launcher had or just lost foreground focus within `within_ms`.
+pub fn recently_focused_main(app: &AppHandle, within_ms: i64) -> bool {
+    if main_focused(app) {
+        return true;
+    }
+    let last = launcher(app).games.last_main_focus_at.load(Ordering::SeqCst);
+    last > 0 && now_ms() - last <= within_ms
 }
 
 pub fn is_fullscreen(app: &AppHandle) -> bool {
@@ -211,6 +228,7 @@ fn on_win_event(kind: winapi::WinEvent, hwnd: isize) {
 }
 
 fn on_blur(app: &AppHandle) {
+    launcher(app).games.last_main_focus_at.store(now_ms(), Ordering::SeqCst);
     crate::debug::note("focus", serde_json::json!({ "focused": false }));
     watch_occlusion(app);
     {
@@ -223,6 +241,7 @@ fn on_blur(app: &AppHandle) {
 }
 
 fn on_focus(app: &AppHandle) {
+    launcher(app).games.last_main_focus_at.store(now_ms(), Ordering::SeqCst);
     crate::debug::note("focus", serde_json::json!({ "focused": true }));
     set_occluded(app, false);
     set_sleep(app, false);
@@ -548,6 +567,7 @@ pub async fn show_launcher(app: &AppHandle, nav: Option<Value>) {
     }
     set_sleep(app, false);
     set_occluded(app, false);
+    launcher(app).games.last_main_focus_at.store(now_ms(), Ordering::SeqCst);
     let was_iconic = winapi::is_iconic(h);
     let _ = win.unminimize();
     let _ = win.show();
