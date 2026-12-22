@@ -891,6 +891,106 @@ pub fn is_desktop_window(h: isize) -> bool {
     matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "NotifyIconOverflowWindow" | "TaskListThumbnailWnd")
 }
 
+/// True when `name` is a Steam desktop/browser client process (`steam.exe` or `steamwebhelper.exe`).
+pub fn is_steam_client_exe(name: &str) -> bool {
+    name.eq_ignore_ascii_case("steam.exe") || name.eq_ignore_ascii_case("steamwebhelper.exe")
+}
+
+fn steam_client_pids() -> std::collections::HashSet<u32> {
+    processes()
+        .into_iter()
+        .filter(|(_, _, name)| is_steam_client_exe(name))
+        .map(|(pid, _, _)| pid)
+        .collect()
+}
+
+fn enum_top_windows<F: FnMut(isize) -> bool>(mut f: F) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn EnumWindows(cb: extern "system" fn(isize, isize) -> i32, lp: isize) -> i32;
+    }
+    extern "system" fn trampoline<F: FnMut(isize) -> bool>(h: isize, lp: isize) -> i32 {
+        unsafe {
+            let func = &mut *(lp as *mut F);
+            if func(h) { 1 } else { 0 }
+        }
+    }
+    unsafe {
+        EnumWindows(trampoline::<F>, &mut f as *mut F as isize);
+    }
+}
+
+/// Returns the largest visible, non-iconic top-level window belonging to `pid`
+/// (preferring windows >= 200x150, falling back to any visible window of `pid`).
+pub fn pid_main_window(pid: u32) -> Option<isize> {
+    if pid == 0 {
+        return None;
+    }
+    let mut best_large: Option<(isize, i64)> = None;
+    let mut best_any: Option<(isize, i64)> = None;
+    enum_top_windows(|h| {
+        if window_pid(h) != pid || !is_visible(h) || is_iconic(h) {
+            return true;
+        }
+        if let Some((_, _, w, ht)) = window_rect(h) {
+            let area = (w.max(0) as i64) * (ht.max(0) as i64);
+            if w >= 200 && ht >= 150 && best_large.is_none_or(|(_, ba)| area > ba) {
+                best_large = Some((h, area));
+            }
+            if w > 0 && ht > 0 && best_any.is_none_or(|(_, ba)| area > ba) {
+                best_any = Some((h, area));
+            }
+        }
+        true
+    });
+    best_large.or(best_any).map(|(h, _)| h)
+}
+
+/// All visible, non-iconic Steam client windows (main desktop window and Big Picture).
+pub fn steam_client_windows() -> Vec<isize> {
+    let pids = steam_client_pids();
+    if pids.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    enum_top_windows(|h| {
+        if !is_visible(h) || is_iconic(h) {
+            return true;
+        }
+        let pid = window_pid(h);
+        if !pids.contains(&pid) {
+            return true;
+        }
+        if let Some((_, _, w, ht)) = window_rect(h) {
+            if w >= 300 && ht >= 200 {
+                out.push(h);
+            }
+        }
+        true
+    });
+    out
+}
+
+/// True when `h` belongs to `steam.exe` or `steamwebhelper.exe`.
+pub fn is_steam_client_window(h: isize) -> bool {
+    let pid = window_pid(h);
+    pid != 0 && steam_client_pids().contains(&pid)
+}
+
+/// Ensures `h` is visible (without activating it) and positioned right behind `after`.
+pub fn ensure_window_behind(h: isize, after: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindowAsync, SW_SHOWNOACTIVATE};
+    if h == 0 || after == 0 || h == after || !is_window(h) {
+        return;
+    }
+    unsafe {
+        if !is_visible(h) || is_iconic(h) {
+            let _ = ShowWindowAsync(hwnd(h), SW_SHOWNOACTIVATE);
+        }
+        let _ = SetWindowPos(hwnd(h), Some(hwnd(after)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -901,5 +1001,16 @@ mod tests {
         assert!(capture_monitor_png((0, 0, 100, 0)).is_err());
         assert!(capture_monitor_png((0, 0, -10, 100)).is_err());
         assert!(capture_monitor_png((0, 0, 100, -10)).is_err());
+    }
+
+    #[test]
+    fn steam_client_exe_matches_only_steam_processes() {
+        assert!(is_steam_client_exe("steam.exe"));
+        assert!(is_steam_client_exe("STEAM.EXE"));
+        assert!(is_steam_client_exe("steamwebhelper.exe"));
+        assert!(is_steam_client_exe("SteamWebHelper.exe"));
+        assert!(!is_steam_client_exe("steamservice.exe"));
+        assert!(!is_steam_client_exe("Donkey.Kong.Country.exe"));
+        assert!(!is_steam_client_exe("explorer.exe"));
     }
 }

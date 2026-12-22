@@ -55,9 +55,9 @@ const P = {
   qmUser:
     '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M12 3.2a4.2 4.2 0 1 1 0 8.4 4.2 4.2 0 0 1 0-8.4zM4.2 19.6c.4-3.9 3.6-6.3 7.8-6.3s7.4 2.4 7.8 6.3c.1.7-.4 1.2-1 1.2H5.2c-.6 0-1.1-.5-1-1.2z"/>',
   qmSwitcher:
-    '<rect x="3" y="6.5" width="13.5" height="11" rx="2.2" fill="currentColor" stroke="none"/><path fill="currentColor" stroke="none" d="M18.6 9.2h1.3c.9 0 1.6.7 1.6 1.6v8.4c0 .9-.7 1.6-1.6 1.6H8.6c-.9 0-1.6-.7-1.6-1.6v-.4h9.7c1 0 1.9-.9 1.9-1.9z" opacity=".72"/>',
+    '<mask id="qm-sw-m"><rect width="24" height="24" fill="#fff"/><rect x="1.8" y="6.8" width="14.6" height="12.2" rx="2.6" fill="#000" stroke="#000" stroke-width="2.2"/></mask><rect x="7.6" y="4.8" width="14.4" height="11.6" rx="2.4" fill="currentColor" stroke="none" mask="url(#qm-sw-m)"/><rect x="2.2" y="7.4" width="14.4" height="11.6" rx="2.4" fill="currentColor" stroke="none"/>',
   qmDownloads:
-    '<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M11 3.2a1 1 0 0 1 2 0v8.2l2.9-2.9a1 1 0 1 1 1.4 1.4l-4.6 4.6a1 1 0 0 1-1.4 0L6.7 9.9a1 1 0 1 1 1.4-1.4L11 11.4z"/><path fill="currentColor" stroke="none" d="M4.2 16.4a1 1 0 0 1 2 0v1.9c0 .5.4.9.9.9h9.8c.5 0 .9-.4.9-.9v-1.9a1 1 0 1 1 2 0v1.9a2.9 2.9 0 0 1-2.9 2.9H7.1a2.9 2.9 0 0 1-2.9-2.9z"/>',
+    '<path fill="currentColor" stroke="none" d="M10.4 3.4a1.6 1.6 0 0 1 3.2 0v7.8l2.2-2.2a1.4 1.4 0 0 1 2 2l-4.7 4.7a1.55 1.55 0 0 1-2.2 0L6.2 11a1.4 1.4 0 0 1 2-2l2.2 2.2z"/><path fill="currentColor" stroke="none" d="M3.4 15.6a1.4 1.4 0 0 1 2.8 0v2.1c0 .5.4.9.9.9h9.8c.5 0 .9-.4.9-.9v-2.1a1.4 1.4 0 0 1 2.8 0v2.1a3.7 3.7 0 0 1-3.7 3.7H7.1a3.7 3.7 0 0 1-3.7-3.7z"/>',
   grid: '<rect x="3" y="3" width="7" height="7" rx="1.4"/><rect x="14" y="3" width="7" height="7" rx="1.4"/><rect x="3" y="14" width="7" height="7" rx="1.4"/><rect x="14" y="14" width="7" height="7" rx="1.4"/>',
   bell: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
   music: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
@@ -372,12 +372,12 @@ const OWN = {
   // PS5 Control Center Switcher (stacked app cards).
   qmSwitcher: [
     BOX64,
-    '<rect x="11" y="16" width="32" height="24" rx="4.5"/><path d="M47 22h2.2a3.8 3.8 0 0 1 3.8 3.8v18.4a3.8 3.8 0 0 1-3.8 3.8H22.8a3.8 3.8 0 0 1-3.8-3.8V43h23a5 5 0 0 0 5-5z" opacity=".68"/>',
+    '<defs><mask id="__ID__qmsw"><rect width="64" height="64" fill="#fff"/><rect x="8.5" y="20.5" width="35" height="29" rx="6" fill="#000" stroke="#000" stroke-width="5.2"/></mask></defs><rect x="20.5" y="13.5" width="35" height="29" rx="6" mask="url(#__ID__qmsw)"/><rect x="8.5" y="20.5" width="35" height="29" rx="6"/>',
   ],
   // PS5 Control Center Downloads/Uploads (arrow into tray).
   qmDownloads: [
     BOX64,
-    '<path d="M29.6 13.5a2.4 2.4 0 0 1 4.8 0v18.2l6.2-6.2a2.4 2.4 0 1 1 3.4 3.4L33.7 39.2a2.4 2.4 0 0 1-3.4 0L20 28.9a2.4 2.4 0 1 1 3.4-3.4l6.2 6.2z"/><path d="M14.5 41.5a2.4 2.4 0 0 1 4.8 0v3.9c0 1.2 1 2.2 2.2 2.2h21c1.2 0 2.2-1 2.2-2.2v-3.9a2.4 2.4 0 1 1 4.8 0v3.9a7 7 0 0 1-7 7h-21a7 7 0 0 1-7-7z"/>',
+    '<path d="M28.4 12.5a3.6 3.6 0 0 1 7.2 0v17.8l5.6-5.6a3.3 3.3 0 1 1 4.6 4.6L34.3 40.8a3.25 3.25 0 0 1-4.6 0L18.2 29.3a3.3 3.3 0 1 1 4.6-4.6l5.6 5.6z"/><path d="M11.5 39.5a3.2 3.2 0 0 1 6.4 0v4.4c0 1.2 1 2.2 2.2 2.2h23.8c1.2 0 2.2-1 2.2-2.2v-4.4a3.2 3.2 0 0 1 6.4 0v4.4a8.6 8.6 0 0 1-8.6 8.6H20.1a8.6 8.6 0 0 1-8.6-8.6z"/>',
   ],
 };
 

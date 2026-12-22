@@ -263,6 +263,46 @@ fn hold_for_toasts(app: &AppHandle) {
     });
 }
 
+/// The main visible window of the currently running game or cloud app.
+fn active_session_hwnd(app: &AppHandle) -> Option<isize> {
+    if let Some((_, r)) = launcher(app).monitor.current() {
+        if let Some(h) = winapi::pid_main_window(r.pid) {
+            return Some(h);
+        }
+    }
+    let cloud_pid = crate::cloudgaming::running_list()
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|v| v["pid"].as_u64())
+        .map(|p| p as u32);
+    cloud_pid.and_then(winapi::pid_main_window)
+}
+
+/// Minimize any Steam desktop / Big Picture popup windows that jumped up on Guide press,
+/// and keep the active game window directly behind the overlay.
+fn suppress_steam_popups(game_hwnd: Option<isize>, overlay_hwnd: isize) -> bool {
+    let mut suppressed = false;
+    for sh in winapi::steam_client_windows() {
+        if Some(sh) != game_hwnd {
+            winapi::minimize_quietly(sh);
+            suppressed = true;
+        }
+    }
+    if suppressed && overlay_hwnd != 0 {
+        if let Some(gh) = game_hwnd {
+            winapi::ensure_window_behind(gh, overlay_hwnd);
+        }
+    } else if overlay_hwnd != 0 {
+        if let Some(gh) = game_hwnd {
+            let fg = winapi::foreground_hwnd();
+            if fg != 0 && fg != overlay_hwnd && fg != gh && winapi::covers(fg, gh) {
+                winapi::ensure_window_behind(gh, overlay_hwnd);
+            }
+        }
+    }
+    suppressed
+}
+
 /// Show the quick menu (or the capture menu) over the game, on the game's monitor.
 pub async fn show(app: &AppHandle, info: Value) {
     let Some(win) = window(app).await else { return };
@@ -289,6 +329,7 @@ pub async fn show(app: &AppHandle, info: Value) {
         return;
     }
     let hwnd = games::hwnd_of(&win);
+    let has_session = !l.monitor.is_empty() || crate::cloudgaming::any_running();
     // Opened again while an exclusive-fullscreen game is still on its way
     // back from the last menu (this window may still be up, and the game not
     // fullscreen yet): that game is still the one under the menu. (Without
@@ -298,6 +339,29 @@ pub async fn show(app: &AppHandle, info: Value) {
     if let Some((g, _)) = returning {
         if prev.is_none_or(|h| h == g || h as isize == hwnd || h as isize == games::main_hwnd(app)) {
             prev = Some(g);
+        }
+    }
+    // If Steam popped its window up on the Guide/PS button press (or we caught
+    // the desktop/launcher), resolve back to the actual running game/cloud app.
+    if has_session {
+        let bad_prev = prev.is_none_or(|h| {
+            let hi = h as isize;
+            hi == hwnd || hi == games::main_hwnd(app) || winapi::is_desktop_window(hi) || winapi::is_steam_client_window(hi)
+        });
+        if bad_prev {
+            if let Some(real_h) = active_session_hwnd(app) {
+                prev = Some(real_h as i64);
+                if let Some(m) = winapi::window_monitor_rect(real_h) {
+                    rect = m;
+                }
+            }
+        }
+    }
+    let session_game = prev.map(|h| h as isize).filter(|h| *h != hwnd && *h != games::main_hwnd(app));
+    if has_session && suppress_steam_popups(session_game, hwnd) {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        if !current() {
+            return;
         }
     }
     *o.prev_foreground.lock().unwrap() = prev;
@@ -372,6 +436,11 @@ pub async fn show(app: &AppHandle, info: Value) {
     }
     winapi::show_topmost_at(hwnd, rect);
     winapi::move_top(hwnd);
+    if has_session && !exclusive {
+        if let Some(gh) = session_game {
+            winapi::ensure_window_behind(gh, hwnd);
+        }
+    }
     {
         let sys = l.system.clone();
         tauri::async_runtime::spawn(async move { sys.set_pad_forward(true).await });
@@ -404,19 +473,28 @@ pub async fn show(app: &AppHandle, info: Value) {
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let mut ticks = 0u32;
         loop {
-            tokio::time::sleep(Duration::from_millis(400)).await;
+            let sleep_ms = if ticks < 20 { 100 } else { 400 };
+            ticks = ticks.saturating_add(1);
+            tokio::time::sleep(Duration::from_millis(sleep_ms)).await;
             let l = launcher(&app);
             if !visible(&app) || state(&app).focus_gen.load(Ordering::SeqCst) != token {
                 return;
             }
+            let popped = has_session && suppress_steam_popups(session_game, hwnd);
             let fg = l.system.foreground().await;
-            if visible(&app) && state(&app).focus_gen.load(Ordering::SeqCst) == token && fg.is_some_and(|f| f["hwnd"].as_i64() != Some(hwnd as i64)) {
+            if visible(&app) && state(&app).focus_gen.load(Ordering::SeqCst) == token && (popped || fg.is_some_and(|f| f["hwnd"].as_i64() != Some(hwnd as i64))) {
                 l.system.focus_window(hwnd).await;
                 if state(&app).focus_gen.load(Ordering::SeqCst) != token {
                     return;
                 }
                 winapi::move_top(hwnd);
+                if has_session && !exclusive {
+                    if let Some(gh) = session_game {
+                        winapi::ensure_window_behind(gh, hwnd);
+                    }
+                }
                 if let Some(w) = app.get_webview_window(LABEL) {
                     crate::webview2::focus_page(&w);
                 }
@@ -641,7 +719,16 @@ pub async fn hide_now(app: &AppHandle, restore_focus: bool) {
         awake(app, false);
     }
     // Resume a paused game before it gets focus back.
-    let prev = o.prev_foreground.lock().unwrap().take().filter(|h| *h as isize != games::hwnd_of(&win));
+    let mut prev = o.prev_foreground.lock().unwrap().take().filter(|h| *h as isize != games::hwnd_of(&win));
+    let has_session = !l.monitor.is_empty() || crate::cloudgaming::any_running();
+    if restore_focus && has_session {
+        if prev.is_none_or(|h| winapi::is_steam_client_window(h as isize)) {
+            if let Some(real_h) = active_session_hwnd(app) {
+                prev = Some(real_h as i64);
+            }
+        }
+        suppress_steam_popups(prev.map(|h| h as isize), 0);
+    }
     on_visibility(app, false).await;
     if restore_focus && o.hide_gen.load(Ordering::SeqCst) == gen {
         if let Some(h) = prev {

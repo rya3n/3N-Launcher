@@ -367,6 +367,7 @@ export class QuickMenu {
       );
       return el;
     });
+    this.barRow.classList.toggle('compact', this.items.length >= 13);
     this.barRow.replaceChildren(...barEls);
     this.updateBattery();
     const idx = Math.max(0, keepId ? this.items.findIndex((x) => x.id === keepId) : 0);
@@ -377,6 +378,8 @@ export class QuickMenu {
       this.updateEq();
       this.updatePartyIcon();
       this.applyFocus();
+      this.hintSig = null;
+      this.updateHints();
     }
   }
 

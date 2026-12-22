@@ -1856,6 +1856,7 @@ export default {
   "Switcher": "Alternador",
   "Downloads/Uploads": "Downloads/Uploads",
   "Playing Now": "Jogando agora",
+  "Playing now": "Jogando agora",
   "Recent Games": "Jogos recentes",
   "No recent games yet.": "Nenhum jogo recente ainda.",
   "Open Downloads": "Abrir Downloads",

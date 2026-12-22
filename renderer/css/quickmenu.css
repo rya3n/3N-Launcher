@@ -101,12 +101,19 @@ html[data-appearance="ps2"] .qm.has-art .qm-hints {
   pointer-events: none;
 }
 
+.qm.in-game .qm-clock {
+  text-shadow: 0 0.2rem 1.4rem rgba(0, 0, 0, 0.7);
+}
+
 .qm-card {
   flex: none;
   width: 36rem;
   height: 40rem;
   border-radius: 1.6rem;
-  background: rgba(30, 32, 39, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(30, 32, 39, 0.86);
+  backdrop-filter: blur(2rem) saturate(1.16);
+  -webkit-backdrop-filter: blur(2rem) saturate(1.16);
   text-align: left;
   display: flex;
   flex-direction: column;
@@ -245,6 +252,10 @@ html[data-appearance="ps2"] .qm.has-art .qm-hints {
   transform: translateX(-50%);
   display: flex;
   gap: 4.4rem;
+}
+
+.qm-bar-row.compact {
+  gap: 2.8rem;
 }
 
 .qm-btn {
