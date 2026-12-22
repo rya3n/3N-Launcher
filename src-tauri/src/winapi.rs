@@ -977,17 +977,28 @@ pub fn is_steam_client_window(h: isize) -> bool {
     pid != 0 && steam_client_pids().contains(&pid)
 }
 
-/// Ensures `h` is visible (without activating it) and positioned right behind `after`.
-pub fn ensure_window_behind(h: isize, after: isize) {
-    use windows::Win32::UI::WindowsAndMessaging::{ShowWindowAsync, SW_SHOWNOACTIVATE};
-    if h == 0 || after == 0 || h == after || !is_window(h) {
+/// True when `h` has the `WS_EX_TOPMOST` extended window style.
+pub fn is_topmost(h: isize) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TOPMOST};
+    if h == 0 || !is_window(h) {
+        return false;
+    }
+    unsafe { (GetWindowLongPtrW(hwnd(h), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0) != 0 }
+}
+
+/// Ensures `h` is visible (without activating it) and positioned immediately
+/// below topmost windows (e.g. the overlay) without ever promoting `h` to
+/// `WS_EX_TOPMOST` (and clears `WS_EX_TOPMOST` if a game set it).
+pub fn place_below_topmost(h: isize) {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindowAsync, HWND_NOTOPMOST, SW_SHOWNOACTIVATE};
+    if h == 0 || !is_window(h) {
         return;
     }
     unsafe {
         if !is_visible(h) || is_iconic(h) {
             let _ = ShowWindowAsync(hwnd(h), SW_SHOWNOACTIVATE);
         }
-        let _ = SetWindowPos(hwnd(h), Some(hwnd(after)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(hwnd(h), Some(HWND_NOTOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 
@@ -1012,5 +1023,11 @@ mod tests {
         assert!(!is_steam_client_exe("steamservice.exe"));
         assert!(!is_steam_client_exe("Donkey.Kong.Country.exe"));
         assert!(!is_steam_client_exe("explorer.exe"));
+    }
+
+    #[test]
+    fn topmost_and_zorder_helpers_handle_zero_hwnd() {
+        assert!(!is_topmost(0));
+        place_below_topmost(0);
     }
 }

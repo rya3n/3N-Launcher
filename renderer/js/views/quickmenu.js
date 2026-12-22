@@ -2332,7 +2332,8 @@ export class QuickMenu {
           label: 'Return to App',
           run: () => {
             this.close();
-            continueCloudApp(cloud.id);
+            if (!this.overlay) continueCloudApp(cloud.id);
+            else if (currentGame()) setTimeout(() => continueCloudApp(cloud.id), 360);
           },
         },
         {
@@ -2712,7 +2713,8 @@ export class QuickMenu {
           chevron: true,
           run: () => {
             this.close();
-            continueCloudApp(cloud.id);
+            if (!this.overlay) continueCloudApp(cloud.id);
+            else if (currentGame()) setTimeout(() => continueCloudApp(cloud.id), 360);
           },
         });
       }

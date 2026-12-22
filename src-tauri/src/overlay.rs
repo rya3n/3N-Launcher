@@ -264,7 +264,7 @@ fn hold_for_toasts(app: &AppHandle) {
 }
 
 /// The main visible window of the currently running game or cloud app.
-fn active_session_hwnd(app: &AppHandle) -> Option<isize> {
+pub fn active_session_hwnd(app: &AppHandle) -> Option<isize> {
     if let Some((_, r)) = launcher(app).monitor.current() {
         if let Some(h) = winapi::pid_main_window(r.pid) {
             return Some(h);
@@ -279,7 +279,7 @@ fn active_session_hwnd(app: &AppHandle) -> Option<isize> {
 }
 
 /// Minimize any Steam desktop / Big Picture popup windows that jumped up on Guide press,
-/// and keep the active game window directly behind the overlay.
+/// and keep the active game window immediately below topmost windows (never promoting it).
 fn suppress_steam_popups(game_hwnd: Option<isize>, overlay_hwnd: isize) -> bool {
     let mut suppressed = false;
     for sh in winapi::steam_client_windows() {
@@ -290,13 +290,13 @@ fn suppress_steam_popups(game_hwnd: Option<isize>, overlay_hwnd: isize) -> bool 
     }
     if suppressed && overlay_hwnd != 0 {
         if let Some(gh) = game_hwnd {
-            winapi::ensure_window_behind(gh, overlay_hwnd);
+            winapi::place_below_topmost(gh);
         }
     } else if overlay_hwnd != 0 {
         if let Some(gh) = game_hwnd {
             let fg = winapi::foreground_hwnd();
             if fg != 0 && fg != overlay_hwnd && fg != gh && winapi::covers(fg, gh) {
-                winapi::ensure_window_behind(gh, overlay_hwnd);
+                winapi::place_below_topmost(gh);
             }
         }
     }
@@ -438,7 +438,7 @@ pub async fn show(app: &AppHandle, info: Value) {
     winapi::move_top(hwnd);
     if has_session && !exclusive {
         if let Some(gh) = session_game {
-            winapi::ensure_window_behind(gh, hwnd);
+            winapi::place_below_topmost(gh);
         }
     }
     {
@@ -492,7 +492,7 @@ pub async fn show(app: &AppHandle, info: Value) {
                 winapi::move_top(hwnd);
                 if has_session && !exclusive {
                     if let Some(gh) = session_game {
-                        winapi::ensure_window_behind(gh, hwnd);
+                        winapi::place_below_topmost(gh);
                     }
                 }
                 if let Some(w) = app.get_webview_window(LABEL) {

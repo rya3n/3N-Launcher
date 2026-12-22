@@ -693,7 +693,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         "overlay:navigate" => {
             let mut nav = arg(&args, 0);
             let game = overlay::game_window(&app);
-            overlay::leave(&app, 1800);
+            overlay::leave(&app, 3000);
             // The game's own picture, without the menu over it (Windows.Graphics.Capture):
             // the wave back to Home starts from it. Our window shows it and plays
             // the wave over the launcher (overlay::left); should it not answer,

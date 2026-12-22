@@ -537,6 +537,15 @@ fn should_restore_on_exit(restore_setting: bool, was_in_launcher: bool, other_ac
 pub async fn show_launcher(app: &AppHandle, nav: Option<Value>) {
     let Some(win) = main_window(app) else { return };
     let h = hwnd_of(&win);
+    // Ensure no running game or cloud window stays stuck with WS_EX_TOPMOST above the launcher.
+    let session_h = overlay::game_window(app)
+        .map(|g| g as isize)
+        .or_else(|| overlay::active_session_hwnd(app));
+    if let Some(gh) = session_h {
+        if gh != 0 && gh != h && winapi::is_topmost(gh) {
+            winapi::set_topmost(gh, false);
+        }
+    }
     set_sleep(app, false);
     set_occluded(app, false);
     let was_iconic = winapi::is_iconic(h);
@@ -561,9 +570,15 @@ pub async fn show_launcher(app: &AppHandle, nav: Option<Value>) {
         }
     }
     ensure_fullscreen(app);
+    // Keep the overlay ripple window on top of main while the reveal wave plays.
+    if overlay::visible(app) {
+        winapi::move_top(overlay::hwnd(app));
+    }
     if let Some(wv) = app.get_webview_window("main") {
         crate::webview2::focus_page(&wv);
     }
+    // Re-clear occlusion right before navigating so bridge.js never stalls rAF for launcherDrawn().
+    set_occluded(app, false);
     if let Some(nav) = nav {
         send(app, "navigate", nav);
     }
