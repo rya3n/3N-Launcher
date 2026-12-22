@@ -1782,4 +1782,8 @@ export default {
   "Open in Full Screen": "Abrir em tela cheia",
   "Open in Browser": "Abrir no navegador",
   "Couldn’t open {name}": "Não foi possível abrir {name}",
+  "Return to App": "Voltar ao aplicativo",
+  "Close App": "Fechar aplicativo",
+  "Running": "Em execução",
+  "Can’t switch to {name}.": "Não foi possível voltar para {name}.",
 };

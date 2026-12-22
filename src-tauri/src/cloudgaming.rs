@@ -4,13 +4,97 @@
 //! installed) in borderless console-style fullscreen via Edge/Chrome app mode
 //! with dedicated persistent profiles under `<data>/cloud-profiles/<id>`.
 
-use crate::{launcher, winapi};
+use crate::{games, launcher, overlay, setting, util, winapi};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
+    os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command},
+    sync::{LazyLock, Mutex},
+    time::Duration,
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ActiveCloud {
+    id: String,
+    name: String,
+    pid: u32,
+    since: i64,
+    via: String,
+}
+
+static RUNNING: LazyLock<Mutex<HashMap<String, ActiveCloud>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn format_running(map: &HashMap<String, ActiveCloud>) -> Value {
+    let mut items: Vec<&ActiveCloud> = map.values().collect();
+    items.sort_by(|a, b| b.since.cmp(&a.since).then_with(|| a.id.cmp(&b.id)));
+    Value::Array(
+        items
+            .into_iter()
+            .map(|c| {
+                json!({
+                    "id": c.id,
+                    "name": c.name,
+                    "pid": c.pid,
+                    "since": c.since,
+                    "via": c.via,
+                })
+            })
+            .collect(),
+    )
+}
+
+pub fn running_list() -> Value {
+    let guard = RUNNING.lock().unwrap();
+    format_running(&guard)
+}
+
+fn emit_running(app: &AppHandle) {
+    util::send(app, "cloud:running", running_list());
+}
+
+fn pid_alive(pid: u32) -> bool {
+    pid != 0 && winapi::processes().iter().any(|(p, _, _)| *p == pid)
+}
+
+fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, via: &str) {
+    let pid = child.id();
+    let entry = ActiveCloud {
+        id: spec.id.to_string(),
+        name: spec.name.to_string(),
+        pid,
+        since: util::now_ms(),
+        via: via.to_string(),
+    };
+    {
+        let mut guard = RUNNING.lock().unwrap();
+        guard.insert(spec.id.to_string(), entry);
+    }
+    emit_running(app);
+    let app = app.clone();
+    let id = spec.id.to_string();
+    std::thread::Builder::new()
+        .name(format!("cloud-watch-{id}"))
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            let _ = child.wait();
+            let removed = {
+                let mut guard = RUNNING.lock().unwrap();
+                if guard.get(&id).is_some_and(|e| e.pid == pid) {
+                    guard.remove(&id);
+                    true
+                } else {
+                    false
+                }
+            };
+            if removed {
+                emit_running(&app);
+            }
+        })
+        .ok();
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CloudService {
@@ -101,17 +185,44 @@ fn find_chromium_browser() -> Option<(PathBuf, bool)> {
     find_existing_path(&chrome).map(|p| (p, false))
 }
 
-pub fn launch(app: &AppHandle, service: &str, mode: &str) -> Result<Value, String> {
+pub async fn launch(app: &AppHandle, service: &str, mode: &str) -> Result<Value, String> {
     let spec = service_spec(service).ok_or_else(|| "Unsupported cloud gaming service.".to_string())?;
     if mode.trim().eq_ignore_ascii_case("browser") {
         winapi::open_external(spec.url);
         return Ok(json!({ "started": true, "via": "browser", "service": spec.id }));
     }
+    let existing = { RUNNING.lock().unwrap().get(spec.id).cloned() };
+    if let Some(entry) = existing {
+        let pid = entry.pid;
+        let alive = tauri::async_runtime::spawn_blocking(move || pid_alive(pid)).await.unwrap_or(false);
+        if alive {
+            let focused = focus(app, spec.id).await;
+            return Ok(json!({
+                "started": true,
+                "focused": focused,
+                "via": entry.via,
+                "service": spec.id,
+            }));
+        }
+        let removed = {
+            let mut guard = RUNNING.lock().unwrap();
+            if guard.get(spec.id).is_some_and(|e| e.pid == pid) {
+                guard.remove(spec.id);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            emit_running(app);
+        }
+    }
     if spec.check_native_gfn {
         if let Some(exe) = find_native_gfn() {
-            Command::new(&exe)
+            let child = Command::new(&exe)
                 .spawn()
                 .map_err(|e| format!("Could not launch {}: {e}", spec.name))?;
+            track_child(app, spec, child, "native");
             return Ok(json!({ "started": true, "via": "native", "service": spec.id }));
         }
     }
@@ -120,18 +231,115 @@ pub fn launch(app: &AppHandle, service: &str, mode: &str) -> Result<Value, Strin
         std::fs::create_dir_all(&profile_dir)
             .map_err(|e| format!("Could not prepare profile folder for {}: {e}", spec.name))?;
         let args = browser_app_args(spec.url, &profile_dir, is_edge);
-        Command::new(&browser)
+        let child = Command::new(&browser)
             .args(&args)
             .spawn()
             .map_err(|e| format!("Could not launch {}: {e}", spec.name))?;
+        let via = if is_edge { "edge" } else { "chrome" };
+        track_child(app, spec, child, via);
         return Ok(json!({
             "started": true,
-            "via": if is_edge { "edge" } else { "chrome" },
+            "via": via,
             "service": spec.id,
         }));
     }
     winapi::open_external(spec.url);
     Ok(json!({ "started": true, "via": "browser", "service": spec.id }))
+}
+
+pub async fn focus(app: &AppHandle, service: &str) -> bool {
+    let Some(spec) = service_spec(service) else { return false };
+    let entry = { RUNNING.lock().unwrap().get(spec.id).cloned() };
+    let Some(entry) = entry else { return false };
+    let pid = entry.pid;
+    let alive = tauri::async_runtime::spawn_blocking(move || pid_alive(pid)).await.unwrap_or(false);
+    if !alive {
+        let removed = {
+            let mut guard = RUNNING.lock().unwrap();
+            if guard.get(spec.id).is_some_and(|e| e.pid == pid) {
+                guard.remove(spec.id);
+                true
+            } else {
+                false
+            }
+        };
+        if removed {
+            emit_running(app);
+        }
+        return false;
+    }
+    if overlay::visible(app) {
+        overlay::hide_now(app, false).await;
+    }
+    let ok = launcher(app)
+        .system
+        .request("focusProc", json!({ "pid": pid }), 3000)
+        .await
+        .is_ok_and(|v| util::truthy(&v));
+    if ok && setting(app, "onLaunch") == "minimize" {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(250)).await;
+            if let Some(w) = app.get_webview_window("main") {
+                if !games::main_focused(&app) {
+                    let _ = w.minimize();
+                }
+            }
+        });
+    }
+    ok
+}
+
+pub async fn close(app: &AppHandle, service: &str, from_overlay: bool) -> bool {
+    let Some(spec) = service_spec(service) else { return false };
+    let entry = { RUNNING.lock().unwrap().get(spec.id).cloned() };
+    let ov_visible = overlay::visible(app);
+    if from_overlay || ov_visible {
+        overlay::release_focus(app);
+        games::show_launcher(app, Some(json!({ "view": "home" }))).await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        overlay::hide_now(app, false).await;
+        let h = games::main_hwnd(app);
+        if h != 0 {
+            launcher(app).system.focus_window(h).await;
+            if let Some(wv) = app.get_webview_window("main") {
+                crate::webview2::focus_page(&wv);
+            }
+        }
+    }
+    let Some(entry) = entry else { return true };
+    let pid = entry.pid;
+    let _ = launcher(app).system.request("closeWindows", json!({ "pid": pid }), 3000).await;
+    let mut alive = true;
+    for _ in 0..5 {
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        alive = tauri::async_runtime::spawn_blocking(move || pid_alive(pid)).await.unwrap_or(false);
+        if !alive {
+            break;
+        }
+    }
+    if alive {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            let _ = Command::new("taskkill")
+                .args(["/PID", &pid.to_string(), "/T", "/F"])
+                .creation_flags(0x0800_0000)
+                .status();
+        })
+        .await;
+    }
+    let removed = {
+        let mut guard = RUNNING.lock().unwrap();
+        if guard.get(spec.id).is_some_and(|e| e.pid == pid) {
+            guard.remove(spec.id);
+            true
+        } else {
+            false
+        }
+    };
+    if removed {
+        emit_running(app);
+    }
+    true
 }
 
 #[cfg(test)]
@@ -185,5 +393,38 @@ mod tests {
         assert_eq!(find_existing_path(&[missing]), None);
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn format_running_sorts_most_recent_first() {
+        let mut map = HashMap::new();
+        map.insert(
+            "xcloud".into(),
+            ActiveCloud {
+                id: "xcloud".into(),
+                name: "Xbox Cloud Gaming".into(),
+                pid: 1001,
+                since: 100,
+                via: "edge".into(),
+            },
+        );
+        map.insert(
+            "geforcenow".into(),
+            ActiveCloud {
+                id: "geforcenow".into(),
+                name: "GeForce NOW".into(),
+                pid: 2002,
+                since: 250,
+                via: "native".into(),
+            },
+        );
+        let list = format_running(&map);
+        let arr = list.as_array().expect("array");
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["id"], "geforcenow");
+        assert_eq!(arr[0]["pid"], 2002);
+        assert_eq!(arr[0]["via"], "native");
+        assert_eq!(arr[1]["id"], "xcloud");
+        assert_eq!(arr[1]["since"], 100);
     }
 }

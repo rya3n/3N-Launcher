@@ -6,13 +6,14 @@
 
 import { h, debounce, bump, replayClass, sleep } from '../util.js';
 import { icon } from '../icons.js';
-import { state, on, emit, homeGames, gamesIn, artUrl, sourceLabel, api } from '../state.js';
+import { state, on, emit, homeGames, gamesIn, artUrl, sourceLabel, isCloudRunning, api } from '../state.js';
 import { sfx } from '../sound.js';
 import { rumble, mouseActive } from '../input.js';
 import { FocusList } from '../ui/overlay.js';
 import { heroBg } from '../ui/herobg.js';
 import { tileArt, specialArt } from '../ui/tiles.js';
-import { HubPanel, warmLogos, launchCloudApp, cloudAppOptions } from '../ui/gamehub.js';
+import { HubPanel, warmLogos } from '../ui/gamehub.js';
+import { cloudHeroUrl, launchCloudApp, continueCloudApp, cloudAppOptions } from '../ui/cloudapps.js';
 import { tileDownload, updateTileDownloads } from '../ui/downloads.js';
 import { launchGame, gameOptions, isRunning } from '../ui/gameactions.js';
 import { optionsMenu } from '../ui/dialogs.js';
@@ -97,6 +98,7 @@ export class HomeView {
     this.mediaTick = null;
     on('sleep', () => this.syncMediaWatch());
     on('running', () => this.refresh());
+    on('cloud-running', () => this.refresh());
     on('downloads', () => updateTileDownloads(this.carousel));
     on('settings', (k) => {
       if (k === null || ['homeCount', 'homeSort', 'tileStyle', 'profileName', 'avatar', 'homeStore'].includes(k)) this.refresh(true);
@@ -274,7 +276,7 @@ export class HomeView {
     const prevKey = selectedKey ?? this.items[this.sel]?.key;
     const items = this.buildItems();
     const sig =
-      items.map((i) => `${i.key}|${i.game ? `${i.game.artVersion}|${i.game.name}|${isRunning(i.game)}` : ''}`).join(',') +
+      items.map((i) => `${i.key}|${i.game ? `${i.game.artVersion}|${i.game.name}|${isRunning(i.game)}` : i.type === 'xcloud' || i.type === 'geforcenow' ? isCloudRunning(i.type) : ''}`).join(',') +
       state.settings.tileStyle +
       (this.tab === 'media' && sys.media && sys.media.active ? `|${sys.media.app}|${sys.media.key}|${sys.artKey}` : '');
     // The library preview follows the games (a new sort, artwork).
@@ -325,7 +327,9 @@ export class HomeView {
         ? `${it.game.artVersion}|${it.game.name}|${state.settings.tileStyle}|${isRunning(it.game)}`
         : it.type === 'nowplaying'
           ? `np|${sys.artKey}`
-          : it.type;
+          : it.type === 'xcloud' || it.type === 'geforcenow'
+            ? `${it.type}|${isCloudRunning(it.type)}`
+            : it.type;
       let el = this.tileEls.get(it.key);
       if (!el || el._sig !== sig) {
         const art =
@@ -338,7 +342,7 @@ export class HomeView {
               : specialArt(it.type === 'media-empty' ? 'media' : it.type);
         const inner = h('div', { class: 'tile-inner' }, art);
         el = h('div', { class: `tile tile-${it.type} fx` }, inner);
-        if (it.game && isRunning(it.game)) el.append(h('div', { class: 'tile-running' }));
+        if ((it.game && isRunning(it.game)) || ((it.type === 'xcloud' || it.type === 'geforcenow') && isCloudRunning(it.type))) el.append(h('div', { class: 'tile-running' }));
         if (it.game && (it.game.steamAppId || it.game.source === 'epic' || it.game.source === 'store3n')) el.append(tileDownload(it.game));
         el._sig = sig;
         el.addEventListener('mouseenter', () => {
@@ -488,6 +492,11 @@ export class HomeView {
         const url = heroOf(list[0]);
         if (url && this.active && this.items[this.sel] === it) heroBg.set(url, { dir });
       });
+      return;
+    }
+    // Cloud gaming apps (Xbox Cloud Gaming & GeForce NOW): thematic PS5 hero backdrop.
+    if (it && (it.type === 'xcloud' || it.type === 'geforcenow')) {
+      heroBg.set(cloudHeroUrl(it.type), { dir });
       return;
     }
     const url = it && it.type === 'game' ? artUrl(it.game, 'hero') : null;
@@ -768,7 +777,10 @@ export class HomeView {
       sfx.select();
       this.router.open('store', { tab: '3n' });
     } else if (it.type === 'xcloud' || it.type === 'geforcenow') {
-      launchCloudApp(it.type, 'fullscreen', { from: el });
+      if (isCloudRunning(it.type)) {
+        sfx.select();
+        continueCloudApp(it.type);
+      } else launchCloudApp(it.type, 'fullscreen', { from: el });
     } else if (it.type === 'media-empty') {
       sfx.select();
       this.router.open('library', { tab: 'media' });

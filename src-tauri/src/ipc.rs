@@ -1147,7 +1147,10 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         "store3n:install" => crate::store3n::install(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
         "store3n:linkLocal" => crate::store3n::link_local(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
         // Cloud gaming apps (Xbox Cloud Gaming, GeForce NOW).
-        "cloud:launch" => crate::cloudgaming::launch(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))),
+        "cloud:launch" => crate::cloudgaming::launch(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
+        "cloud:running" => Ok(crate::cloudgaming::running_list()),
+        "cloud:focus" => Ok(json!(crate::cloudgaming::focus(&app, &s_or_empty(&arg(&args, 0))).await)),
+        "cloud:close" => Ok(json!(crate::cloudgaming::close(&app, &s_or_empty(&arg(&args, 0)), from == "overlay").await)),
         "cache:size" => Ok(json!(library::cache_size(&app).await)),
         "app:dataDir" => Ok(json!(l.dirs.data.to_string_lossy())),
         "app:openExternal" => {

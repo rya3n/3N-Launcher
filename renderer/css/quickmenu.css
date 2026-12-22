@@ -1743,12 +1743,20 @@ html.font-sst .qm-panel:not(.gamebase) .qp-section {
   border-radius: 0.7rem;
   overflow: hidden;
   flex: none;
+  display: grid;
+  place-items: center;
 }
 
 .qp-game-ic img {
   width: 100%;
   height: 100%;
   object-fit: cover;
+  display: block;
+}
+
+.qp-game-ic svg {
+  width: 2.8rem;
+  height: 2.8rem;
   display: block;
 }
 

@@ -25,6 +25,9 @@ export const state = {
   info: {},
   running: new Set(),
   runningSince: {}, // gameId -> timestamp the session started
+  cloudRunning: new Set(),
+  cloudRunningSince: {}, // serviceId -> timestamp started
+  cloudApps: {}, // serviceId -> { id, name, pid, since, via }
   notifications: [],
   scan: { active: false },
   downloads: { items: [] }, // Steam updates (main/steamdownloads.js)
@@ -73,6 +76,14 @@ export async function loadState() {
     setRunning(list);
     emit('running');
   });
+  api.on('cloud:running', (list) => {
+    setCloudRunning(list);
+    emit('cloud-running');
+  });
+  api.cloudRunning?.().then((list) => {
+    setCloudRunning(list);
+    emit('cloud-running');
+  }).catch(() => {});
   api.on('window:state', (w) => {
     state.window = w;
     emit('window', w);
@@ -111,6 +122,27 @@ function setRunning(list) {
   const items = (list || []).map((x) => (typeof x === 'string' ? { id: x, since: Date.now() } : x));
   state.running = new Set(items.map((x) => x.id));
   state.runningSince = Object.fromEntries(items.map((x) => [x.id, x.since]));
+}
+
+function setCloudRunning(list) {
+  const items = Array.isArray(list) ? list : [];
+  state.cloudRunning = new Set(items.map((x) => x.id));
+  state.cloudRunningSince = Object.fromEntries(items.map((x) => [x.id, x.since]));
+  state.cloudApps = Object.fromEntries(items.map((x) => [x.id, x]));
+}
+
+export function isCloudRunning(id) {
+  return state.cloudRunning.has(id);
+}
+
+/** The cloud gaming app running now (most recently started), or null. */
+export function currentCloudApp() {
+  let best = null;
+  for (const id of state.cloudRunning) {
+    const app = state.cloudApps[id];
+    if (app && (!best || (state.cloudRunningSince[id] || 0) > (state.cloudRunningSince[best.id] || 0))) best = app;
+  }
+  return best;
 }
 
 /** The game that is running now (most recently started), or null. */

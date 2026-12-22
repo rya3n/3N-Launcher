@@ -5,7 +5,7 @@
 
 import { h, escapeHtml, clamp, timeAgo, bump } from '../util.js';
 import { icon, ps5Icon } from '../icons.js';
-import { state, on, api, artUrl, sortGames, gamesIn, setSetting, lastActive, emit, currentGame, activeDownloads, findGame, isInstalled } from '../state.js';
+import { state, on, api, artUrl, sortGames, gamesIn, setSetting, lastActive, emit, currentGame, currentCloudApp, activeDownloads, findGame, isInstalled } from '../state.js';
 import { sfx } from '../sound.js';
 import { mouseActive, connectedPads } from '../input.js';
 import { mountOverlay, FocusList, topOverlay } from '../ui/overlay.js';
@@ -15,6 +15,7 @@ import { steam, loadFriends, openFriend, friendsList, onlineCount, presenceText 
 import { openChat } from '../ui/chat.js';
 import { launchGame, PAD_EMULATION as EMULATION, emulationName, controllerModeLabel, padEmulationLabel, pickControllerMode, pickPadEmulation } from '../ui/gameactions.js';
 import { tileArt } from '../ui/tiles.js';
+import { CLOUD_APPS, cloudHeroUrl, continueCloudApp } from '../ui/cloudapps.js';
 import { designArt } from '../appearance.js';
 import { powerOptions } from '../power.js';
 import { renderHints, glyph } from '../ui/glyphs.js';
@@ -106,7 +107,7 @@ export async function pickInputDevice(anchor) {
 }
 
 // Always shown; everything else can be hidden with "Customize".
-const FIXED = new Set(['home', 'game', 'notifications', 'settings', 'power']);
+const FIXED = new Set(['home', 'game', 'cloud', 'notifications', 'settings', 'power']);
 
 // The bar's and the panels' icons are solid, as on the PS5 (icons.js qm*).
 const SOLID = {
@@ -144,6 +145,15 @@ function batteryHtml(p) {
 
 function sessionText(g) {
   const since = state.runningSince[g.id];
+  if (!since) return 'Playing now';
+  const min = Math.max(0, Math.floor((Date.now() - since) / 60000));
+  if (min < 1) return 'Playing now';
+  if (min < 60) return t('Playing for {m} min', { m: min });
+  return t('Playing for {h} h {m} min', { h: Math.floor(min / 60), m: min % 60 });
+}
+
+function cloudSessionText(c) {
+  const since = state.cloudRunningSince[c.id];
   if (!since) return 'Playing now';
   const min = Math.max(0, Math.floor((Date.now() - since) / 60000));
   if (min < 1) return 'Playing now';
@@ -197,6 +207,12 @@ export class QuickMenu {
     on('running', () => {
       if (!this.ctl) return;
       if (this.panelIs('game') && this.panel.item.game?.id !== currentGame()?.id) this.closePanel();
+      if (!this.customizing && !this.panel) this.refreshBar();
+      if (!this.panel) this.renderCards(false);
+    });
+    on('cloud-running', () => {
+      if (!this.ctl) return;
+      if (this.panelIs('cloud') && this.panel.item.cloud?.id !== currentCloudApp()?.id) this.closePanel();
       if (!this.customizing && !this.panel) this.refreshBar();
       if (!this.panel) this.renderCards(false);
     });
@@ -281,10 +297,12 @@ export class QuickMenu {
   allItems() {
     const close = () => this.close();
     const g = currentGame();
+    const cloud = currentCloudApp();
     return [
       // (Where the Home button is goes along: the wave back to Home starts there.)
       { id: 'home', icon: 'home', label: 'Home', run: () => { const at = this.pointOf('.qm-home .qm-ic'); close(); this.router.home(undefined, at); } },
       g ? { id: 'game', game: g, label: g.name, panel: () => this.gamePanel(g) } : null,
+      cloud ? { id: 'cloud', cloud, icon: cloud.id, label: cloud.name, panel: () => this.cloudPanel(cloud) } : null,
       { id: 'library', icon: 'library', label: 'Game Library', run: () => (close(), this.router.open('library')) },
       { id: 'notifications', icon: 'bell', label: 'Notifications', panel: () => this.notificationsPanel() },
       // Friends, Party and Messages in one card, as the PS5's Game Base (id kept from "Party").
@@ -356,7 +374,7 @@ export class QuickMenu {
 
   refreshBar() {
     const next = this.barItems();
-    if (next.length === this.items.length && next.every((it, i) => it.id === this.items[i].id && it.game?.id === this.items[i].game?.id)) return;
+    if (next.length === this.items.length && next.every((it, i) => it.id === this.items[i].id && it.game?.id === this.items[i].game?.id && it.cloud?.id === this.items[i].cloud?.id)) return;
     const focus = this.items[this.barNav.index]?.id;
     this.items = next;
     this.renderBar(focus);
@@ -450,6 +468,18 @@ export class QuickMenu {
         playing: true,
         panel: true,
         run: () => this.openPanelById('game'),
+      });
+    }
+    const cloud = currentCloudApp();
+    if (cloud) {
+      cards.push({
+        cloud: cloud.id,
+        img: cloudHeroUrl(cloud.id),
+        cap: cloudSessionText(cloud),
+        title: CLOUD_APPS[cloud.id]?.title || cloud.name,
+        playing: true,
+        panel: true,
+        run: () => this.openPanelById('cloud'),
       });
     }
     // A clip / screenshot just saved: its card opens the Media Gallery (as on the PS5).
@@ -548,7 +578,7 @@ export class QuickMenu {
   cardSig1(c) {
     const st = party.state;
     const who = c.party && st && st.members ? st.members.map((m) => `${m.id}${m.speaking ? '*' : ''}`).join(',') : '';
-    return [c.media ? 'media' : c.party ? 'party' : c.download ? `dl${c.download}` : c.capture ? 'capture' : c.playing ? 'playing' : 'card', c.cap, c.title, c.sub, c.img, c.logo, c.tile ? c.tile.id : '', c.icon, c.media ? sys.art || '' : '', who].join('\u0001');
+    return [c.media ? 'media' : c.party ? 'party' : c.download ? `dl${c.download}` : c.capture ? 'capture' : c.cloud ? `cloud${c.cloud}` : c.playing ? 'playing' : 'card', c.cap, c.title, c.sub, c.img, c.logo, c.tile ? c.tile.id : '', c.icon, c.media ? sys.art || '' : '', who].join('\u0001');
   }
 
   renderCards(animate) {
@@ -672,7 +702,7 @@ export class QuickMenu {
     const m = sys.media;
     const st = party.state;
     const p = inCall() ? `${st.channel.id}|${st.members.map((x) => `${x.id}${x.speaking ? '*' : ''}`).join(',')}` : 'no-party';
-    return (currentGame()?.id || '') + '|' + (m && m.active ? `${m.app}|${m.key}|${m.status}|${sys.artKey}` : 'none') + '|' + p + '|' + activeDownloads().map((d) => d.appid).join(',') + '|' + (state.lastCapture ? state.lastCapture.time : '');
+    return (currentGame()?.id || '') + '|' + (currentCloudApp()?.id || '') + '|' + (m && m.active ? `${m.app}|${m.key}|${m.status}|${sys.artKey}` : 'none') + '|' + p + '|' + activeDownloads().map((d) => d.appid).join(',') + '|' + (state.lastCapture ? state.lastCapture.time : '');
   }
 
   /** quiet: no sound (prewarm). */
@@ -1103,7 +1133,7 @@ export class QuickMenu {
       return el;
     });
     const player = def.player ? this.buildPlayer() : null;
-    const headIcon = def.tabs ? '' : it.game ? `<span class="qp-game-ic"><img src="${escapeHtml(gameIconUrl(it.game) || '')}" alt=""></span>` : '';
+    const headIcon = def.tabs ? '' : it.game ? `<span class="qp-game-ic"><img src="${escapeHtml(gameIconUrl(it.game) || '')}" alt=""></span>` : it.cloud ? `<span class="qp-game-ic">${icon(it.cloud.id)}</span>` : '';
     let content = [
       h('div', {
         class: `qp-head${def.headClass ? ` ${def.headClass}` : ''}`,
@@ -2212,6 +2242,53 @@ export class QuickMenu {
     this.close();
     try {
       await api.closeGame(g.id);
+    } catch {}
+  }
+
+  cloudPanel(cloud) {
+    const title = CLOUD_APPS[cloud.id]?.title || cloud.name;
+    return {
+      title,
+      subtitle: cloudSessionText(cloud),
+      rows: [
+        {
+          icon: 'play',
+          label: 'Return to App',
+          run: () => {
+            this.close();
+            continueCloudApp(cloud.id);
+          },
+        },
+        {
+          icon: 'close',
+          label: 'Close App',
+          danger: true,
+          run: () => this.closeCloud(cloud),
+        },
+      ],
+    };
+  }
+
+  async closeCloud(cloud) {
+    const title = CLOUD_APPS[cloud.id]?.title || cloud.name;
+    const ok = await confirmDialog({
+      title: t('Close {name}?', { name: title }),
+      message: 'You’ll lose any unsaved progress.',
+      confirmLabel: 'Close App',
+      danger: true,
+    });
+    if (!ok) return;
+    if (this.overlay) {
+      const ctl = this.ctl;
+      try {
+        await api.cloudClose(cloud.id);
+      } catch {}
+      if (this.ctl === ctl) this.close();
+      return;
+    }
+    this.close();
+    try {
+      await api.cloudClose(cloud.id);
     } catch {}
   }
 

@@ -6,7 +6,7 @@
 
 import { h, sleep, escapeHtml, fmtPlaytime, timeAgo, fmtDate, fmtBytes } from '../util.js';
 import { icon } from '../icons.js';
-import { api, artUrl, state, on, playtimeOf, lastActive, sourceName, gamesIn, sortGames, findGame, downloadFor, isInstalled, pushNotification } from '../state.js';
+import { api, artUrl, state, on, playtimeOf, lastActive, sourceName, gamesIn, sortGames, findGame, downloadFor, isInstalled, isCloudRunning, pushNotification } from '../state.js';
 import { sfx } from '../sound.js';
 import { FocusList, mountOverlay } from './overlay.js';
 import { mouseActive } from '../input.js';
@@ -21,93 +21,7 @@ import { t, language } from '../i18n.js';
 import { ACTIVE, statusText, progressOf, fmtLeft, fmtSpeed, startUpdate, startInstall, pulsing, downloadButtonMeta, ownedCopiesOf, storeMeta } from './downloads.js';
 import { ExploreHub } from './explore.js';
 import { hasAchievements, cachedAchievements, achievementsFor, trophyBoxHtml, trophyCardHtml, openAchievements } from './achievements.js';
-
-const CLOUD_APPS = {
-  xcloud: {
-    title: 'Xbox Cloud Gaming',
-    desc: 'Play Xbox Game Pass titles in the cloud in full screen with full controller support.',
-  },
-  geforcenow: {
-    title: 'GeForce NOW',
-    desc: 'Stream your PC games from the cloud in full screen. Uses the native app if installed, or opens in app mode.',
-  },
-};
-
-let cloudLaunching = false;
-
-export async function launchCloudApp(kind, mode = 'fullscreen', { from = null } = {}) {
-  const info = CLOUD_APPS[kind];
-  if (!info || cloudLaunching) return;
-  cloudLaunching = true;
-  sfx.launch();
-  const app = document.getElementById('app');
-  const el = h(
-    'div',
-    { class: 'overlay launch-overlay cloud-launch' },
-    h('div', { class: `launch-bg cloud-bg-${kind}` }),
-    h('div', { class: 'launch-shade' }),
-    h(
-      'div',
-      { class: 'launch-center' },
-      h('div', { class: 'launch-cloud-icon', html: icon(kind) }),
-      h('div', { class: 'launch-title', text: t(info.title) }),
-      h('div', { class: 'launch-status' }, h('div', { class: 'spinner' }), h('span', { text: t('Starting…') }))
-    )
-  );
-  const r = from instanceof Element && from.isConnected ? from.getBoundingClientRect() : null;
-  el.style.setProperty('--lx', `${r && r.width ? r.left + r.width / 2 : window.innerWidth / 2}px`);
-  el.style.setProperty('--ly', `${r && r.height ? r.top + r.height / 2 : window.innerHeight / 2}px`);
-  if (app) app.classList.add('launching');
-  const ctl = mountOverlay(el, () => true, { closeDelay: 700 });
-  const startedAt = performance.now();
-  let blurResolve;
-  let blurredOnce = false;
-  const blurredP = new Promise((res) => (blurResolve = res));
-  const offWin = on('window', (w) => {
-    if (w && w.focused === false && !blurredOnce) {
-      blurredOnce = true;
-      blurResolve();
-    }
-  });
-  let launchOk = false;
-  try {
-    await sleep(450);
-    await api.cloudLaunch(kind, mode);
-    launchOk = true;
-    const minLeft = Math.max(0, 850 - (performance.now() - startedAt));
-    if (minLeft > 0) await sleep(minLeft);
-    const maxLeft = Math.max(0, 1800 - (performance.now() - startedAt));
-    if (!blurredOnce && maxLeft > 0) await Promise.race([blurredP, sleep(maxLeft)]);
-  } catch (err) {
-    sfx.error();
-    pushNotification({
-      error: true,
-      title: t('Couldn’t open {name}', { name: info.title }),
-      body: String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
-      icon: 'info',
-      kind: 'system',
-    });
-  } finally {
-    offWin();
-    if (app) app.classList.remove('launching');
-    ctl.close();
-    if (!launchOk) await sleep(0);
-    cloudLaunching = false;
-  }
-}
-
-export function cloudAppOptions(kind, anchor) {
-  const info = CLOUD_APPS[kind];
-  if (!info) return;
-  optionsMenu({
-    title: info.title,
-    anchor,
-    items: [
-      { label: 'Open in Full Screen', icon: 'maximize', run: () => launchCloudApp(kind, 'fullscreen', { from: anchor }) },
-      { label: 'Open in Browser', icon: 'external', run: () => launchCloudApp(kind, 'browser', { from: anchor }) },
-    ],
-  });
-}
+import { CLOUD_APPS, launchCloudApp, continueCloudApp, cloudAppOptions } from './cloudapps.js';
 
 /*
  * Game logos are decoded before they go on screen. A picture the page shows
@@ -493,14 +407,18 @@ export class HubPanel {
   buildCloudApp(kind) {
     const info = CLOUD_APPS[kind];
     if (!info) return;
+    const running = isCloudRunning(kind);
     this.cardDefs = [];
     this.actionDefs = [
-      { label: 'Play', icon: 'play', primary: true, run: (el) => launchCloudApp(kind, 'fullscreen', { from: el }) },
+      running
+        ? { label: 'Continue', icon: 'play', primary: true, run: () => continueCloudApp(kind) }
+        : { label: 'Play', icon: 'play', primary: true, run: (el) => launchCloudApp(kind, 'fullscreen', { from: el }) },
       { icon: 'more', round: true, label: 'Options', run: (el) => cloudAppOptions(kind, el) },
     ];
     this.main.append(
       h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t(info.title) })),
-      h('div', { class: 'hub-desc', text: t(info.desc) })
+      h('div', { class: 'hub-desc', text: t(info.desc) }),
+      running ? h('div', { class: 'hub-stats' }, h('div', { class: 'pill running', html: `<i class="dot"></i>${escapeHtml(t('Running'))}` })) : null
     );
   }
 
