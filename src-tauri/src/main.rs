@@ -39,6 +39,7 @@ mod steam_profile;
 mod steamstore;
 mod storage;
 mod store;
+mod store_manager;
 mod store3n;
 mod system;
 mod thememusic;
@@ -364,6 +365,7 @@ fn main() {
                     legendary::start(&h);
                     xboxlive::start(&h);
                     xboxinstalls::start(&h);
+                    store_manager::start(&h);
                 });
             }
             controller::apply_hotkey(&handle);
@@ -404,6 +406,7 @@ fn main() {
                 }
                 // window-all-closed in main.js.
                 let l = launcher(app);
+                store_manager::shutdown(app);
                 steamdownloads::stop(app);
                 epicdownloads::stop();
                 legendary::stop();

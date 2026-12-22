@@ -207,6 +207,9 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             if has("pauseGames") {
                 games::schedule_pause(&app);
             }
+            if has("manageSteam") || has("manageEpic") {
+                crate::store_manager::on_settings_changed(&app);
+            }
             if patch.as_object().is_some_and(|p| p.keys().any(|k| k.starts_with("capture"))) {
                 let a = app.clone();
                 tauri::async_runtime::spawn(async move { obs::on_settings(&a).await });

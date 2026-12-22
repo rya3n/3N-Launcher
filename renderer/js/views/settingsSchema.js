@@ -1459,6 +1459,21 @@ export function buildSchema(router) {
           ],
         },
         {
+          label: 'Background Stores',
+          items: () => [
+            onOff(
+              'manageSteam',
+              'Manage & Optimize Steam',
+              'Start Steam silently in lightweight mode (-nochatui -nofriendsui) when the launcher opens, reduce RAM and CPU use of Steam web helpers in the background, and close Steam cleanly when you exit the launcher (only if the launcher started it). Tip: turn off “Run Steam when my computer starts” inside Steam.'
+            ),
+            onOff(
+              'manageEpic',
+              'Manage & Optimize Epic Games',
+              'Keep the Epic Games client closed until needed (Legendary and direct games run without opening it). When the Epic launcher opens for online games, reduce RAM and CPU use of its web helpers and close it cleanly when you exit the launcher.'
+            ),
+          ],
+        },
+        {
           label: 'Debug',
           items: () => [
             onOff('debugMode', 'Debug Mode', api.debugRecover

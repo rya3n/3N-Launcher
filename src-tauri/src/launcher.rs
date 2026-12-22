@@ -97,9 +97,15 @@ pub async fn launch_game(app: &AppHandle, sys: &Arc<SystemBridge>, g: &Value, pr
         // Steam: steam.exe -silent -applaunch starts the game without ever
         // showing the Steam window (Steam itself stays in the tray, which games need).
         "steam" => {
+            crate::store_manager::note_steam_game_launch(app);
             let steam_exe = l["steamExe"].as_str().unwrap_or("");
             if helper && exists(steam_exe) {
-                let args = format!("-silent -applaunch {}{}", l["appid"].as_str().unwrap_or(""), if launch_args.is_empty() { String::new() } else { format!(" {launch_args}") });
+                let prefix = if crate::setting(app, "manageSteam") == true {
+                    crate::store_manager::STEAM_LAUNCH_PREFIX
+                } else {
+                    "-silent"
+                };
+                let args = format!("{prefix} -applaunch {}{}", l["appid"].as_str().unwrap_or(""), if launch_args.is_empty() { String::new() } else { format!(" {launch_args}") });
                 helper_launch(sys, steam_exe, &args, &dirname(steam_exe)).await?;
             } else {
                 crate::winapi::open_external(&target);
@@ -134,6 +140,9 @@ pub async fn launch_game(app: &AppHandle, sys: &Arc<SystemBridge>, g: &Value, pr
             Ok(json!({ "tracked": false }))
         }
         "uri" => {
+            if target.starts_with("com.epicgames.launcher://") {
+                crate::store_manager::note_epic_uri_launch(app);
+            }
             crate::winapi::open_external(&target);
             Ok(json!({ "tracked": false }))
         }

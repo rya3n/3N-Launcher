@@ -6,6 +6,8 @@
   "scanXbox": true,
   "scanUbisoft": true,
   "preferDirect": false,
+  "manageSteam": true,
+  "manageEpic": true,
   "rescanOnStartup": true,
   "steamAutoUpdate": false,
   "steamOwned": true,
