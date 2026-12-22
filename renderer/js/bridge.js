@@ -180,6 +180,7 @@
     store3nInstallInfo: 'store3n:installInfo',
     store3nInstall: 'store3n:install',
     store3nLinkLocal: 'store3n:linkLocal',
+    cloudLaunch: 'cloud:launch',
 
     updateState: 'update:state',
     updateCheck: 'update:check',

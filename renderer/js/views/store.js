@@ -679,9 +679,7 @@ class GridPage {
 
 const TABS = [
   { key: 'latest', label: 'Steam' },
-  { key: 'collections', label: 'Collections' },
-  { key: 'deals', label: 'Deals' },
-  { key: 'gamepass', label: 'Game Pass' },
+  { key: 'gamepass', label: 'Xbox' },
   { key: 'epic', label: 'Epic Games' },
   { key: '3n', label: '3N Store' },
   { key: 'browse', label: 'Browse' },
@@ -877,8 +875,9 @@ export class StoreView {
     if (this.headerBadge && this.headerTitle) {
       const isEpic = key === 'epic';
       const is3n = key === '3n';
-      this.headerBadge.innerHTML = icon(is3n ? 'store3nBag' : isEpic ? 'epicBag' : 'bag');
-      this.headerTitle.textContent = t(is3n ? '3N Store' : isEpic ? 'Epic Games Store' : 'Steam Store');
+      const isXbox = key === 'gamepass';
+      this.headerBadge.innerHTML = icon(is3n ? 'store3nBag' : isEpic ? 'epicBag' : isXbox ? 'xboxBag' : 'bag');
+      this.headerTitle.textContent = t(is3n ? '3N Store' : isEpic ? 'Epic Games Store' : isXbox ? 'Xbox' : 'Steam Store');
     }
     const page = this.makePage(key);
     this.body.replaceChildren(page.el);
@@ -1557,7 +1556,7 @@ export function openStoreSearch(router, { prefer = 'steam', preferGamepass = fal
   let zone = 'osk';
   let results = [];
   let gen = 0;
-  const placeholder = mode === '3n' ? 'Search 3N Store, Steam & Epic' : mode === 'epic' ? 'Search Epic Games, Steam & Game Pass' : mode === 'gamepass' ? 'Search Game Pass & Steam' : 'Search the Store';
+  const placeholder = mode === '3n' ? 'Search 3N Store, Steam & Epic' : mode === 'epic' ? 'Search Epic Games, Steam & Xbox' : mode === 'gamepass' ? 'Search Xbox & Steam' : 'Search the Store';
   const input = h('input', { class: 'search-input', placeholder: t(placeholder), spellcheck: 'false' });
   const resultsRow = h('div', { class: 'search-results st-results' });
   const label = h('div', { class: 'search-label' });

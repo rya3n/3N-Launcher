@@ -1146,11 +1146,13 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         "store3n:installInfo" => crate::store3n::install_info(&app, &s_or_empty(&arg(&args, 0))).await,
         "store3n:install" => crate::store3n::install(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
         "store3n:linkLocal" => crate::store3n::link_local(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))).await,
+        // Cloud gaming apps (Xbox Cloud Gaming, GeForce NOW).
+        "cloud:launch" => crate::cloudgaming::launch(&app, &s_or_empty(&arg(&args, 0)), &s_or_empty(&arg(&args, 1))),
         "cache:size" => Ok(json!(library::cache_size(&app).await)),
         "app:dataDir" => Ok(json!(l.dirs.data.to_string_lossy())),
         "app:openExternal" => {
             static ALLOWED: LazyLock<Regex> = LazyLock::new(|| {
-                Regex::new(r"^(steam://|discord://|com\.epicgames\.launcher://(store|apps)/|https://(store\.steampowered\.com|store\.epicgames\.com|www\.steamgriddb\.com|discord\.com/developers|steamcommunity\.com/dev/apikey|github\.com/nefarius/HidHide|github\.com/Alia5/VIIPER|github\.com/rya3n/|obsproject\.com)/?)").unwrap()
+                Regex::new(r"^(steam://|discord://|com\.epicgames\.launcher://(store|apps)/|https://(store\.steampowered\.com|store\.epicgames\.com|www\.xbox\.com/play|play\.geforcenow\.com|www\.steamgriddb\.com|discord\.com/developers|steamcommunity\.com/dev/apikey|github\.com/nefarius/HidHide|github\.com/Alia5/VIIPER|github\.com/rya3n/|obsproject\.com)/?)").unwrap()
             });
             let url = s_or_empty(&arg(&args, 0));
             if url == "ms-settings:nightlight" || ALLOWED.is_match(&url) {

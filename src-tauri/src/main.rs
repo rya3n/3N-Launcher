@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod achievements;
+mod cloudgaming;
 mod controller;
 mod data;
 mod debug;

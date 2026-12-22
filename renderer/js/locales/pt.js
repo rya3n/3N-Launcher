@@ -1771,4 +1771,15 @@ export default {
   "Search 3N Store, Steam & Epic": "Buscar na Loja 3N, Steam e Epic",
   "Can’t reach the 3N Store: {e}": "Não foi possível acessar a Loja 3N: {e}",
   "Recompiled classics and exclusive PC ports curated for 3N Launcher. Download and play directly from here.": "Clássicos recompilados e ports exclusivos para PC curados para o 3N Launcher. Baixe e jogue diretamente por aqui.",
+  // Xbox tab & Cloud Gaming
+  "Xbox": "Xbox",
+  "Search Epic Games, Steam & Xbox": "Buscar na Epic Games, Steam e Xbox",
+  "Search Xbox & Steam": "Buscar no Xbox e Steam",
+  "Xbox Cloud Gaming": "Xbox Cloud Gaming",
+  "GeForce NOW": "GeForce NOW",
+  "Play Xbox Game Pass titles in the cloud in full screen with full controller support.": "Jogue títulos do Xbox Game Pass na nuvem em tela cheia com suporte completo a controle.",
+  "Stream your PC games from the cloud in full screen. Uses the native app if installed, or opens in app mode.": "Jogue sua biblioteca de PC na nuvem em tela cheia. Usa o app nativo se instalado ou abre em modo aplicativo.",
+  "Open in Full Screen": "Abrir em tela cheia",
+  "Open in Browser": "Abrir no navegador",
+  "Couldn’t open {name}": "Não foi possível abrir {name}",
 };

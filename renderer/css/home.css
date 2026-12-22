@@ -999,7 +999,9 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .tile-explore .tile-inner,
 .tile-store .tile-inner,
 .tile-epicstore .tile-inner,
-.tile-store3n .tile-inner {
+.tile-store3n .tile-inner,
+.tile-xcloud .tile-inner,
+.tile-geforcenow .tile-inner {
   background: rgba(8, 9, 12, 0.62);
 }
 
@@ -1007,7 +1009,9 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .explore-art,
 .store-art,
 .epicstore-art,
-.store3n-art {
+.store3n-art,
+.xcloud-art,
+.geforcenow-art {
   background: transparent;
   color: #dedddc;
 }
@@ -1016,7 +1020,9 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .tile-art.explore-art svg,
 .tile-art.store-art svg,
 .tile-art.epicstore-art svg,
-.tile-art.store3n-art svg {
+.tile-art.store3n-art svg,
+.tile-art.xcloud-art svg,
+.tile-art.geforcenow-art svg {
   width: 54.5%;
   height: 54.5%;
 }

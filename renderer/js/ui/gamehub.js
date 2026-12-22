@@ -6,12 +6,13 @@
 
 import { h, escapeHtml, fmtPlaytime, timeAgo, fmtDate, fmtBytes } from '../util.js';
 import { icon } from '../icons.js';
-import { api, artUrl, state, on, playtimeOf, lastActive, sourceName, gamesIn, sortGames, findGame, downloadFor, isInstalled } from '../state.js';
+import { api, artUrl, state, on, playtimeOf, lastActive, sourceName, gamesIn, sortGames, findGame, downloadFor, isInstalled, pushNotification } from '../state.js';
+import { sfx } from '../sound.js';
 import { FocusList } from './overlay.js';
 import { mouseActive } from '../input.js';
 import { launchGame, gameOptions, isRunning } from './gameactions.js';
 import { addGameFolder, addGameFiles, showGameLocation } from './filebrowser.js';
-import { screenshotViewer, infoDialog } from './dialogs.js';
+import { screenshotViewer, infoDialog, optionsMenu } from './dialogs.js';
 import { tileArt } from './tiles.js';
 import { preparePicture } from './pictures.js';
 import { sliderHtml, setSlider, dragSlider } from './slider.js';
@@ -20,6 +21,48 @@ import { t, language } from '../i18n.js';
 import { ACTIVE, statusText, progressOf, fmtLeft, fmtSpeed, startUpdate, startInstall, pulsing, downloadButtonMeta, ownedCopiesOf, storeMeta } from './downloads.js';
 import { ExploreHub } from './explore.js';
 import { hasAchievements, cachedAchievements, achievementsFor, trophyBoxHtml, trophyCardHtml, openAchievements } from './achievements.js';
+
+const CLOUD_APPS = {
+  xcloud: {
+    title: 'Xbox Cloud Gaming',
+    desc: 'Play Xbox Game Pass titles in the cloud in full screen with full controller support.',
+  },
+  geforcenow: {
+    title: 'GeForce NOW',
+    desc: 'Stream your PC games from the cloud in full screen. Uses the native app if installed, or opens in app mode.',
+  },
+};
+
+export async function launchCloudApp(kind, mode = 'fullscreen') {
+  const info = CLOUD_APPS[kind];
+  if (!info) return;
+  sfx.select();
+  try {
+    await api.cloudLaunch(kind, mode);
+  } catch (err) {
+    sfx.error();
+    pushNotification({
+      error: true,
+      title: t('Couldn’t open {name}', { name: info.title }),
+      body: String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
+      icon: 'info',
+      kind: 'system',
+    });
+  }
+}
+
+export function cloudAppOptions(kind, anchor) {
+  const info = CLOUD_APPS[kind];
+  if (!info) return;
+  optionsMenu({
+    title: info.title,
+    anchor,
+    items: [
+      { label: 'Open in Full Screen', icon: 'maximize', run: () => launchCloudApp(kind, 'fullscreen') },
+      { label: 'Open in Browser', icon: 'external', run: () => launchCloudApp(kind, 'browser') },
+    ],
+  });
+}
 
 /*
  * Game logos are decoded before they go on screen. A picture the page shows
@@ -200,6 +243,8 @@ export class HubPanel {
     else if (item.type === 'store') this.buildStore();
     else if (item.type === 'epicstore') this.buildEpicStore();
     else if (item.type === 'store3n') this.buildStore3n();
+    else if (item.type === 'xcloud') this.buildCloudApp('xcloud');
+    else if (item.type === 'geforcenow') this.buildCloudApp('geforcenow');
     else if (item.type === 'explore') this.buildExplore(animate);
     else if (item.type === 'media-empty') this.buildMediaEmpty();
     else if (item.type === 'nowplaying') this.buildNowPlaying();
@@ -396,6 +441,21 @@ export class HubPanel {
     this.main.append(
       h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t('3N Store') })),
       h('div', { class: 'hub-desc', text: t('Recompiled classics and exclusive PC ports curated for 3N Launcher. Download and play directly from here.') })
+    );
+  }
+
+  /** Cloud gaming tile (Xbox Cloud Gaming / GeForce NOW). */
+  buildCloudApp(kind) {
+    const info = CLOUD_APPS[kind];
+    if (!info) return;
+    this.cardDefs = [];
+    this.actionDefs = [
+      { label: 'Play', icon: 'play', primary: true, run: () => launchCloudApp(kind, 'fullscreen') },
+      { icon: 'more', round: true, label: 'Options', run: (el) => cloudAppOptions(kind, el) },
+    ];
+    this.main.append(
+      h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'hub-title big', text: t(info.title) })),
+      h('div', { class: 'hub-desc', text: t(info.desc) })
     );
   }
 

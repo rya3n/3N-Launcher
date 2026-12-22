@@ -159,6 +159,12 @@ export function specialArt(kind) {
   if (kind === 'store3n') {
     return h('div', { class: 'tile-art special store3n-art', html: icon('store3nBag') });
   }
+  if (kind === 'xcloud') {
+    return h('div', { class: 'tile-art special xcloud-art', html: icon('xcloud') });
+  }
+  if (kind === 'geforcenow') {
+    return h('div', { class: 'tile-art special geforcenow-art', html: icon('geforcenow') });
+  }
   if (kind === 'media') {
     return h('div', { class: 'tile-art special media-art', html: icon('music') });
   }

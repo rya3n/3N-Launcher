@@ -12,7 +12,7 @@ import { rumble, mouseActive } from '../input.js';
 import { FocusList } from '../ui/overlay.js';
 import { heroBg } from '../ui/herobg.js';
 import { tileArt, specialArt } from '../ui/tiles.js';
-import { HubPanel, warmLogos } from '../ui/gamehub.js';
+import { HubPanel, warmLogos, launchCloudApp, cloudAppOptions } from '../ui/gamehub.js';
 import { tileDownload, updateTileDownloads } from '../ui/downloads.js';
 import { launchGame, gameOptions, isRunning } from '../ui/gameactions.js';
 import { optionsMenu } from '../ui/dialogs.js';
@@ -248,6 +248,11 @@ export class HomeView {
       if ((state.info.epic || state.games.some((g) => g.source === 'epic')) && s.homeStore !== false) items.push({ type: 'epicstore', key: 'epicstore' });
       // Loja 3N: curated recompiled classics and exclusive PC ports.
       if (s.homeStore !== false) items.push({ type: 'store3n', key: 'store3n' });
+      // Cloud gaming apps (Xbox Cloud Gaming & GeForce NOW).
+      if (s.homeStore !== false) {
+        items.push({ type: 'xcloud', key: 'xcloud' });
+        items.push({ type: 'geforcenow', key: 'geforcenow' });
+      }
       if (!state.games.length) items.push({ type: 'add', key: 'add' });
       for (const g of list) items.push({ type: 'game', key: `g:${g.id}`, game: g });
     } else {
@@ -430,7 +435,7 @@ export class HomeView {
           ? it.game.name
           : it.type === 'nowplaying'
             ? appName(sys.media && sys.media.app)
-            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', epicstore: 'Epic Games Store', store3n: '3N Store', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
+            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', epicstore: 'Epic Games Store', store3n: '3N Store', xcloud: 'Xbox Cloud Gaming', geforcenow: 'GeForce NOW', add: 'Add Games', 'media-empty': 'Media' }[it.type] || '');
     }
     // The title children are new on every selection, so their animation
     // restarts without flushing the entire carousel's pending layout.
@@ -762,6 +767,8 @@ export class HomeView {
     } else if (it.type === 'store3n') {
       sfx.select();
       this.router.open('store', { tab: '3n' });
+    } else if (it.type === 'xcloud' || it.type === 'geforcenow') {
+      launchCloudApp(it.type, 'fullscreen');
     } else if (it.type === 'media-empty') {
       sfx.select();
       this.router.open('library', { tab: 'media' });
@@ -881,6 +888,7 @@ export class HomeView {
       case 'options': {
         const it = this.items[this.sel];
         if (it && it.type === 'game') gameOptions(it.game, this.tileEls.get(it.key));
+        else if (it && (it.type === 'xcloud' || it.type === 'geforcenow')) cloudAppOptions(it.type, this.tileEls.get(it.key));
         break;
       }
       case 'back': {
