@@ -7,6 +7,28 @@
 // The text is English, translated like the rest of the interface (t()).
 
 export const NOTES = {
+  '2.2.0': {
+    from: '2.1.0',
+    summary: [
+      ['PS5 Control Center & Native Captures', 'In-game Control Center with Switcher, Downloads, Trophies card, frosted panels, native screenshots without OBS, and Steam PS-button shield.'],
+      ['PS5-Faithful Downloads & Steam Controls', 'Real Pause, Resume, and Cancel & Delete for Steam downloads, PS5 progress formatting across every screen, and Store 3N cleanup.'],
+      ['DualShock 4 Battery & Bluetooth Keepalive', 'Native DualShock 4 USB/Bluetooth battery and charging status, silent keepalive to prevent idle disconnects, and Windows BT power optimizer.'],
+      ['Trophies, Cloud Gaming Art & Reliable Return', 'Fixed Steam trophy icons and high-count scaling, official Xbox/GeForce NOW hero art, and guaranteed launcher return on Alt+F4 or exit.'],
+    ],
+    sections: [
+      {
+        id: 'highlights',
+        icon: 'sparkle',
+        title: 'Highlights',
+        items: [
+          ['PS5 Control Center & Native Captures', 'Upgraded the in-game Control Center with Switcher, Downloads/Uploads icon and live badge, Trophies activity card, frosted-glass panels, and Create/Capture Bar with native Windows screenshots (no OBS required). Fixed game TOPMOST navigation and added instant Steam popup and flash suppression on the PS/Guide button.'],
+          ['PS5-Faithful Downloads & Steam Controls', 'Added real Pause, Resume, and Cancel & Delete controls for Steam downloads, unified PS5 progress formatting across Home, Hub, Quick Menu, Downloads and Store, and automatic partial-file cleanup for Store 3N.'],
+          ['DualShock 4 Battery & Bluetooth Keepalive', 'Added native DualShock 4 battery and charging status over USB and Bluetooth, silent keepalive packets to prevent idle Bluetooth disconnects, and a Windows Bluetooth power optimizer in Settings.'],
+          ['Trophies, Cloud Gaming Art & Reliable Return', 'Updated Steam trophy icon loading to community_assets with safe fallback and 100+/1000+ scaling, refreshed Xbox Cloud Gaming and GeForce NOW with official hero art/logos (removing the null label), and guaranteed launcher return on Alt+F4 or normal game exit.'],
+        ],
+      },
+    ],
+  },
   '2.1.0': {
     from: '2.0.2',
     summary: [
