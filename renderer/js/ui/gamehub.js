@@ -6,9 +6,8 @@
 
 import { h, sleep, escapeHtml, fmtPlaytime, timeAgo, fmtDate, fmtBytes } from '../util.js';
 import { icon } from '../icons.js';
-import { api, artUrl, state, on, playtimeOf, lastActive, sourceName, gamesIn, sortGames, findGame, downloadFor, isInstalled, isCloudRunning, pushNotification } from '../state.js';
-import { sfx } from '../sound.js';
-import { FocusList, mountOverlay } from './overlay.js';
+import { api, artUrl, state, on, playtimeOf, lastActive, sourceName, gamesIn, sortGames, findGame, downloadFor, isInstalled, isCloudRunning } from '../state.js';
+import { FocusList } from './overlay.js';
 import { mouseActive } from '../input.js';
 import { launchGame, gameOptions, isRunning } from './gameactions.js';
 import { addGameFolder, addGameFiles, showGameLocation } from './filebrowser.js';
@@ -18,7 +17,7 @@ import { preparePicture } from './pictures.js';
 import { sliderHtml, setSlider, dragSlider } from './slider.js';
 import { sys, mediaCommand, mediaPosition, seekLocal, selectSession, appName, fmtTime } from '../system.js';
 import { t, language } from '../i18n.js';
-import { ACTIVE, statusText, progressOf, sizeLine, startUpdate, startInstall, pulsing, downloadButtonMeta, primaryDownloadMeta, openDownloadMenu, ownedCopiesOf, storeMeta } from './downloads.js';
+import { ACTIVE, statusText, progressOf, sizeLine, startUpdate, startInstall, pulsing, downloadButtonMeta, primaryDownloadMeta, openDownloadMenu, storeMeta } from './downloads.js';
 import { ExploreHub } from './explore.js';
 import { hasAchievements, cachedAchievements, achievementsFor, trophyBoxHtml, trophyCardHtml, openAchievements } from './achievements.js';
 import { CLOUD_APPS, cloudLogoEl, launchCloudApp, continueCloudApp, cloudAppOptions } from './cloudapps.js';

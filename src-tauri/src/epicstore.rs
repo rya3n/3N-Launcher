@@ -129,9 +129,38 @@ fn str_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 }
 
 fn clean_slug(raw: &str) -> String {
-    let s = raw.trim();
-    let s = s.split(['?', '#']).next().unwrap_or(s);
-    let s = s.trim_start_matches('/');
+    let orig = raw.trim();
+    let s = orig.split(['?', '#']).next().unwrap_or(orig);
+    let lower_s = s.to_ascii_lowercase();
+    let had_abs = orig.starts_with('/') || lower_s.starts_with("http://") || lower_s.starts_with("https://");
+    let s = if let Some(rest) = s
+        .strip_prefix("https://store.epicgames.com")
+        .or_else(|| s.strip_prefix("http://store.epicgames.com"))
+    {
+        rest
+    } else if lower_s.starts_with("http://") || lower_s.starts_with("https://") {
+        return String::new();
+    } else {
+        s
+    };
+    let mut s = s.trim_start_matches('/');
+    // Strip optional locale prefix such as "pt-BR/" or "en-US/" or "fr/".
+    if let Some((first, rest)) = s.split_once('/') {
+        let is_locale = (first.len() == 2 && first.chars().all(|c| c.is_ascii_alphabetic()))
+            || first.split_once('-').is_some_and(|(l, r)| {
+                l.len() == 2
+                    && l.chars().all(|c| c.is_ascii_alphabetic())
+                    && (2..=4).contains(&r.len())
+                    && r.chars().all(|c| c.is_ascii_alphanumeric())
+            });
+        if is_locale {
+            s = rest;
+        }
+    }
+    let had_product_prefix = s.starts_with("p/") || s.starts_with("bundles/") || s.starts_with("product/");
+    if had_abs && !had_product_prefix {
+        return String::new();
+    }
     let s = s
         .strip_prefix("p/")
         .or_else(|| s.strip_prefix("bundles/"))
@@ -329,7 +358,7 @@ fn parse_offer(offer: &Value, locale: &str, force_coming_soon: bool, allow_other
         .or_else(|| str_of(offer, "effectiveDate"))
         .unwrap_or("");
     let date_ymd = date_raw.get(..10).filter(|d| d.len() == 10 && !d.starts_with("2099") && !d.starts_with("2060")).unwrap_or("");
-    let date_in_future = date_raw.len() >= 10 && !today.is_empty() && &date_raw[..10] > today.as_str();
+    let date_in_future = !today.is_empty() && date_raw.get(..10).is_some_and(|d| d > today.as_str());
     let coming_soon = force_coming_soon || date_in_future;
 
     let price = parse_price(offer);
@@ -701,8 +730,10 @@ async fn load_shelves(app: &AppHandle, lang: &str) -> Result<ShelvesData, String
     let data = parse_storefront(&sf_json, fg_json.as_ref(), locale);
 
     let bundle = json!({ "shelves": data.shelves, "allItems": data.all_items });
-    let write_path = disk_path.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || write_disk_cache(&write_path, &bundle)).await;
+    if fg_json.is_some() {
+        let write_path = disk_path.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || write_disk_cache(&write_path, &bundle)).await;
+    }
     *SHELVES_MEM.lock().unwrap() = Some((cache_key, Instant::now() + MEM_TTL, data.clone()));
     Ok(data)
 }
@@ -726,21 +757,22 @@ pub async fn featured(app: &AppHandle, lang: &str) -> Result<Value, String> {
 }
 
 fn score_search_item(item: &Value, q: &str) -> i32 {
-    let name = item["name"].as_str().unwrap_or("").to_ascii_lowercase();
-    let dev = item["developer"].as_str().unwrap_or("").to_ascii_lowercase();
-    let pub_name = item["publisher"].as_str().unwrap_or("").to_ascii_lowercase();
-    let slug = item["slug"].as_str().unwrap_or("").to_ascii_lowercase();
+    let q = q.to_lowercase();
+    let name = item["name"].as_str().unwrap_or("").to_lowercase();
+    let dev = item["developer"].as_str().unwrap_or("").to_lowercase();
+    let pub_name = item["publisher"].as_str().unwrap_or("").to_lowercase();
+    let slug = item["slug"].as_str().unwrap_or("").to_lowercase();
     if name == q {
         100
-    } else if name.starts_with(q) {
+    } else if name.starts_with(&q) {
         80
-    } else if name.split(|c: char| !c.is_ascii_alphanumeric()).any(|w| w.starts_with(q)) {
+    } else if name.split(|c: char| !c.is_alphanumeric()).any(|w| w.starts_with(&q)) {
         65
-    } else if name.contains(q) {
+    } else if name.contains(&q) {
         50
-    } else if slug.contains(q) {
+    } else if slug.contains(&q) {
         35
-    } else if dev.contains(q) || pub_name.contains(q) {
+    } else if dev.contains(&q) || pub_name.contains(&q) {
         25
     } else {
         0
@@ -1005,16 +1037,18 @@ pub async fn product(app: &AppHandle, slug: &str, id: &str, lang: &str) -> Resul
 
     let result = parse_product_detail(base_item.as_ref(), cms_json.as_ref(), &effective_slug, id, locale);
 
-    let now = Instant::now();
-    let mut guard = PRODUCT_MEM.lock().unwrap();
-    if guard.len() >= PRODUCT_CACHE_CAP {
-        guard.retain(|_, (exp, _)| *exp > now);
-        while guard.len() >= PRODUCT_CACHE_CAP {
-            let Some(oldest) = guard.iter().min_by_key(|(_, (exp, _))| *exp).map(|(k, _)| k.clone()) else { break };
-            guard.remove(&oldest);
+    if cms_json.is_some() || base_item.is_some() {
+        let now = Instant::now();
+        let mut guard = PRODUCT_MEM.lock().unwrap();
+        if guard.len() >= PRODUCT_CACHE_CAP {
+            guard.retain(|_, (exp, _)| *exp > now);
+            while guard.len() >= PRODUCT_CACHE_CAP {
+                let Some(oldest) = guard.iter().min_by_key(|(_, (exp, _))| *exp).map(|(k, _)| k.clone()) else { break };
+                guard.remove(&oldest);
+            }
         }
+        guard.insert(cache_key, (now + MEM_TTL, result.clone()));
     }
-    guard.insert(cache_key, (now + MEM_TTL, result.clone()));
 
     Ok(result)
 }
@@ -1261,5 +1295,28 @@ mod tests {
         assert_eq!(parsed["art"]["logo"], "https://cdn2.unrealengine.com/logo.png");
         assert_eq!(parsed["screenshots"][0]["thumb"], "https://cdn1.epicgames.com/shot.jpg?resize=1&w=854&h=480&quality=medium");
         assert_eq!(parsed["screenshots"][0]["full"], "https://cdn1.epicgames.com/shot.jpg");
+    }
+
+    #[test]
+    fn clean_slug_handles_locale_prefix_full_url_and_rejects_editorial() {
+        assert_eq!(clean_slug("/pt-BR/p/alan-wake-2"), "alan-wake-2");
+        assert_eq!(clean_slug("https://store.epicgames.com/en-US/p/fortnite?lang=en"), "fortnite");
+        assert_eq!(clean_slug("/sales-and-specials/mega-sale"), "");
+        assert_eq!(clean_slug("/news/update"), "");
+        assert_eq!(clean_slug("p/cyberpunk-2077"), "cyberpunk-2077");
+        assert_eq!(clean_slug("alan-wake-2"), "alan-wake-2");
+    }
+
+    #[test]
+    fn parse_offer_handles_non_ascii_release_date_without_panic() {
+        let offer = json!({
+            "id": "o2",
+            "namespace": "ns2",
+            "title": "Non ASCII Date",
+            "offerType": "BASE_GAME",
+            "releaseDate": "Próximamente…",
+            "keyImages": []
+        });
+        let _ = parse_offer(&offer, "pt-BR", false, false);
     }
 }

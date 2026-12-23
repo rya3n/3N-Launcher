@@ -26,7 +26,7 @@ import { addGameFolder } from '../ui/filebrowser.js';
 import { themeFocus } from '../thememusic.js';
 import { exploreBackground } from '../ps5media.js';
 import { designArt, designBannerOn } from '../appearance.js';
-import { storeFeatured, epicStoreFeatured, store3nFeatured, heroOf } from './store.js';
+import { storeFeatured, epicStoreFeatured, store3nFeatured, peekStoreFeatured, peekEpicFeatured, peekStore3nFeatured, heroOf } from './store.js';
 
 // The PS5's game row (NPXS40002, its "strand"): tiles 106 px, the focused one
 // scaled 1.585 to 168 px; 8 px between two tiles (itemMargin), and 16.8 px
@@ -469,6 +469,12 @@ export class HomeView {
     }
     // The Steam Store: its first featured game's art (streamed from Steam), as the PS5's store tile shows a promotion.
     if (it && it.type === 'store') {
+      const cached = peekStoreFeatured();
+      const cachedUrl = cached && heroOf(cached[0]);
+      if (cachedUrl) {
+        heroBg.set(cachedUrl, { dir });
+        return;
+      }
       heroBg.set(null, { dir });
       storeFeatured().then((list) => {
         const url = heroOf(list[0]);
@@ -478,6 +484,12 @@ export class HomeView {
     }
     // The Epic Games Store: its first featured game's art (streamed from Epic).
     if (it && it.type === 'epicstore') {
+      const cached = peekEpicFeatured();
+      const cachedUrl = cached && heroOf(cached[0]);
+      if (cachedUrl) {
+        heroBg.set(cachedUrl, { dir });
+        return;
+      }
       heroBg.set(null, { dir });
       epicStoreFeatured().then((list) => {
         const url = heroOf(list[0]);
@@ -487,6 +499,12 @@ export class HomeView {
     }
     // Loja 3N: its first featured game's art.
     if (it && it.type === 'store3n') {
+      const cached = peekStore3nFeatured();
+      const cachedUrl = cached && heroOf(cached[0]);
+      if (cachedUrl) {
+        heroBg.set(cachedUrl, { dir });
+        return;
+      }
       heroBg.set(null, { dir });
       store3nFeatured().then((list) => {
         const url = heroOf(list[0]);

@@ -18,7 +18,7 @@ use std::{
     path::PathBuf,
     process::Command,
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         LazyLock, Mutex,
     },
     time::Duration,
@@ -30,8 +30,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub const STEAM_LIGHTWEIGHT_ARGS: &[&str] = &["-silent", "-nochatui", "-nofriendsui"];
 pub const STEAM_LAUNCH_PREFIX: &str = "-silent -nochatui -nofriendsui";
 
-static STARTED_STEAM: AtomicBool = AtomicBool::new(false);
-static STARTED_EPIC: AtomicBool = AtomicBool::new(false);
+static STARTED_STEAM_PID: AtomicU32 = AtomicU32::new(0);
+static STARTED_EPIC_PID: AtomicU32 = AtomicU32::new(0);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static LOOP_GEN: AtomicU64 = AtomicU64::new(0);
 static OPTIMIZED_PIDS: LazyLock<Mutex<HashSet<u32>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
@@ -127,7 +127,22 @@ pub async fn note_steam_game_launch(app: &AppHandle) {
     .await
     .unwrap_or(true);
     if !running {
-        STARTED_STEAM.store(true, Ordering::SeqCst);
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            if let Some((pid, _, _)) = tauri::async_runtime::spawn_blocking(|| {
+                winapi::processes()
+                    .into_iter()
+                    .find(|(_, _, n)| n.eq_ignore_ascii_case("steam.exe"))
+            })
+            .await
+            .ok()
+            .flatten()
+            {
+                let _ = STARTED_STEAM_PID.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst);
+            }
+            let _ = a;
+        });
     }
     schedule_optimize_passes(app);
 }
@@ -142,36 +157,52 @@ pub async fn note_epic_uri_launch(app: &AppHandle) {
     .await
     .unwrap_or(true);
     if !running {
-        STARTED_EPIC.store(true, Ordering::SeqCst);
+        let a = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(2500)).await;
+            if let Some((pid, _, _)) = tauri::async_runtime::spawn_blocking(|| {
+                winapi::processes()
+                    .into_iter()
+                    .find(|(_, _, n)| n.eq_ignore_ascii_case("EpicGamesLauncher.exe"))
+            })
+            .await
+            .ok()
+            .flatten()
+            {
+                let _ = STARTED_EPIC_PID.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst);
+            }
+            let _ = a;
+        });
     }
     schedule_optimize_passes(app);
 }
 
 async fn ensure_steam_started_if_managed(app: &AppHandle) -> bool {
-    if setting(app, "manageSteam") != true {
+    if setting(app, "manageSteam") != true || setting(app, "scanSteam") == false {
         return false;
     }
-    let launched = tauri::async_runtime::spawn_blocking(|| {
+    let launched_pid = tauri::async_runtime::spawn_blocking(|| {
         let procs = winapi::processes();
         if process_running(&procs, "steam.exe") {
-            return false;
+            return None;
         }
-        let Some(exe) = find_steam_exe() else {
-            return false;
-        };
+        let exe = find_steam_exe()?;
         let mut cmd = Command::new(&exe);
         cmd.args(STEAM_LIGHTWEIGHT_ARGS).creation_flags(CREATE_NO_WINDOW);
         if let Some(parent) = exe.parent() {
             cmd.current_dir(parent);
         }
-        cmd.spawn().is_ok()
+        cmd.spawn().ok().map(|c| c.id())
     })
     .await
-    .unwrap_or(false);
-    if launched {
-        STARTED_STEAM.store(true, Ordering::SeqCst);
+    .ok()
+    .flatten();
+    if let Some(pid) = launched_pid {
+        STARTED_STEAM_PID.store(pid, Ordering::SeqCst);
+        true
+    } else {
+        false
     }
-    launched
 }
 
 pub async fn optimize_now(app: &AppHandle) {
@@ -201,31 +232,40 @@ async fn optimize_pass(app: &AppHandle, force_trim: bool) {
         let to_opt = pids_to_apply(&active_opt, &known, force_trim);
         let to_restore: Vec<u32> = active_restore
             .into_iter()
-            .filter(|pid| known.remove(pid))
+            .filter(|pid| known.contains(pid))
             .collect();
-        for pid in &to_opt {
-            known.insert(*pid);
-        }
         (to_opt, to_restore)
     };
 
-    if !to_opt.is_empty() {
-        let _ = sys
+    if !to_opt.is_empty()
+        && sys
             .request(
                 "procQos",
                 json!({ "pids": to_opt, "eco": true, "lower": true, "trim": true }),
                 8000,
             )
-            .await;
+            .await
+            .is_ok()
+    {
+        let mut known = OPTIMIZED_PIDS.lock().unwrap();
+        for pid in &to_opt {
+            known.insert(*pid);
+        }
     }
-    if !to_restore.is_empty() {
-        let _ = sys
+    if !to_restore.is_empty()
+        && sys
             .request(
                 "procQos",
                 json!({ "pids": to_restore, "eco": false, "lower": false, "trim": false }),
                 8000,
             )
-            .await;
+            .await
+            .is_ok()
+    {
+        let mut known = OPTIMIZED_PIDS.lock().unwrap();
+        for pid in &to_restore {
+            known.remove(pid);
+        }
     }
 }
 
@@ -275,21 +315,44 @@ pub fn shutdown(app: &AppHandle) {
     STOPPED.store(true, Ordering::SeqCst);
     LOOP_GEN.fetch_add(1, Ordering::SeqCst);
 
-    let game_running = !launcher(app).monitor.is_empty();
+    let game_running = !launcher(app).monitor.is_empty() || crate::cloudgaming::any_running();
     let state = crate::steamdownloads::public_state(app);
     let items = state["items"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
     let (steam_dl, epic_dl) = active_store_downloads(items);
 
     let manage_steam = setting(app, "manageSteam") == true;
     let manage_epic = setting(app, "manageEpic") == true;
-    let started_steam = STARTED_STEAM.swap(false, Ordering::SeqCst);
-    let started_epic = STARTED_EPIC.swap(false, Ordering::SeqCst);
+    let steam_pid = STARTED_STEAM_PID.swap(0, Ordering::SeqCst);
+    let epic_pid = STARTED_EPIC_PID.swap(0, Ordering::SeqCst);
 
     let procs = winapi::processes();
+    let started_steam_alive = steam_pid != 0 && procs.iter().any(|(p, _, n)| *p == steam_pid && n.eq_ignore_ascii_case("steam.exe"));
+    let started_epic_alive = epic_pid != 0 && procs.iter().any(|(p, _, n)| *p == epic_pid && n.eq_ignore_ascii_case("EpicGamesLauncher.exe"));
 
-    if should_close_store(manage_steam, started_steam, game_running, steam_dl)
-        && process_running(&procs, "steam.exe")
-    {
+    let close_steam = should_close_store(manage_steam, started_steam_alive, game_running, steam_dl);
+    let close_epic = should_close_store(manage_epic, started_epic_alive, game_running, epic_dl);
+
+    // Restore EcoQoS/priority on helper PIDs for any store that remains open after exit.
+    let restore_pids: Vec<u32> = {
+        let alive: HashSet<u32> = procs.iter().map(|(pid, _, _)| *pid).collect();
+        let known = OPTIMIZED_PIDS.lock().unwrap();
+        let helpers = helper_pids_for(&procs, !close_steam, !close_epic);
+        helpers.into_iter().filter(|pid| alive.contains(pid) && known.contains(pid)).collect()
+    };
+    if !restore_pids.is_empty() {
+        let sys = launcher(app).system.clone();
+        let _ = tauri::async_runtime::block_on(async move {
+            sys.request(
+                "procQos",
+                json!({ "pids": restore_pids, "eco": false, "lower": false, "trim": false }),
+                1500,
+            )
+            .await
+        });
+        OPTIMIZED_PIDS.lock().unwrap().clear();
+    }
+
+    if close_steam && process_running(&procs, "steam.exe") {
         if let Some(exe) = find_steam_exe() {
             let mut cmd = Command::new(&exe);
             cmd.arg("-shutdown").creation_flags(CREATE_NO_WINDOW);
@@ -300,27 +363,12 @@ pub fn shutdown(app: &AppHandle) {
         }
     }
 
-    if should_close_store(manage_epic, started_epic, game_running, epic_dl)
-        && process_running(&procs, "EpicGamesLauncher.exe")
-    {
+    if close_epic && epic_pid != 0 {
+        // Send a graceful WM_CLOSE to the exact PID we launched (never /IM /T /F).
         let _ = Command::new("taskkill")
-            .args(["/IM", "EpicGamesLauncher.exe"])
+            .args(["/PID", &epic_pid.to_string()])
             .creation_flags(CREATE_NO_WINDOW)
             .status();
-        let mut still_running = true;
-        for _ in 0..4 {
-            std::thread::sleep(Duration::from_millis(300));
-            still_running = process_running(&winapi::processes(), "EpicGamesLauncher.exe");
-            if !still_running {
-                break;
-            }
-        }
-        if still_running {
-            let _ = Command::new("taskkill")
-                .args(["/IM", "EpicGamesLauncher.exe", "/T", "/F"])
-                .creation_flags(CREATE_NO_WINDOW)
-                .status();
-        }
     }
 }
 

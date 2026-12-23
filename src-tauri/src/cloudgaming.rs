@@ -7,7 +7,7 @@
 use crate::{games, launcher, overlay, setting, util, winapi};
 use serde_json::{json, Value};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, Command},
@@ -26,6 +26,14 @@ struct ActiveCloud {
 }
 
 static RUNNING: LazyLock<Mutex<HashMap<String, ActiveCloud>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static LAUNCHING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+struct LaunchGuard(&'static str);
+impl Drop for LaunchGuard {
+    fn drop(&mut self) {
+        LAUNCHING.lock().unwrap().remove(self.0);
+    }
+}
 
 fn format_running(map: &HashMap<String, ActiveCloud>) -> Value {
     let mut items: Vec<&ActiveCloud> = map.values().collect();
@@ -124,17 +132,23 @@ fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, v
         .spawn(move || {
             let _ = child.wait();
             let mut tracked_pid = initial_pid;
-            // Handle native GeForce NOW bootstrapper handing off to a new GeForceNOW.exe PID.
+            // Handle native GeForce NOW bootstrapper handing off to the windowed GeForceNOW.exe PID.
             if is_native_gfn && util::now_ms() - started_at < 5_000 {
                 let mut handed_off = None;
-                for _ in 0..5 {
+                let mut fallback_pid = None;
+                for _ in 0..15 {
                     std::thread::sleep(Duration::from_millis(300));
                     if let Some(np) = find_native_gfn_pid(initial_pid) {
-                        handed_off = Some(np);
-                        break;
+                        if winapi::pid_main_window(np).is_some() {
+                            handed_off = Some(np);
+                            break;
+                        }
+                        if fallback_pid.is_none() {
+                            fallback_pid = Some(np);
+                        }
                     }
                 }
-                if let Some(np) = handed_off {
+                if let Some(np) = handed_off.or(fallback_pid) {
                     tracked_pid = np;
                     let updated = {
                         let mut guard = RUNNING.lock().unwrap();
@@ -157,6 +171,30 @@ fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, v
                         let still_tracked = RUNNING.lock().unwrap().get(&id).is_some_and(|e| e.pid == tracked_pid);
                         if !still_tracked || find_native_gfn_pid(0).is_none() {
                             break;
+                        }
+                        // Upgrade to the windowed GeForceNOW.exe PID once its main window appears.
+                        if winapi::pid_main_window(tracked_pid).is_none() {
+                            if let Some(win_pid) = winapi::processes()
+                                .into_iter()
+                                .filter(|(p, _, n)| *p != 0 && *p != tracked_pid && n.eq_ignore_ascii_case("GeForceNOW.exe"))
+                                .map(|(p, _, _)| p)
+                                .find(|&p| winapi::pid_main_window(p).is_some())
+                            {
+                                let old_pid = tracked_pid;
+                                tracked_pid = win_pid;
+                                let changed = {
+                                    let mut guard = RUNNING.lock().unwrap();
+                                    if let Some(e) = guard.get_mut(&id).filter(|e| e.pid == old_pid) {
+                                        e.pid = win_pid;
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                };
+                                if changed {
+                                    emit_running(&app);
+                                }
+                            }
                         }
                     }
                 }
@@ -274,6 +312,10 @@ pub async fn launch(app: &AppHandle, service: &str, mode: &str) -> Result<Value,
         winapi::open_external(spec.url);
         return Ok(json!({ "started": true, "via": "browser", "service": spec.id }));
     }
+    if !LAUNCHING.lock().unwrap().insert(spec.id.to_string()) {
+        return Ok(json!({ "started": false, "busy": true, "service": spec.id }));
+    }
+    let _launch_guard = LaunchGuard(spec.id);
     let existing = { RUNNING.lock().unwrap().get(spec.id).cloned() };
     if let Some(entry) = existing {
         let pid = entry.pid;

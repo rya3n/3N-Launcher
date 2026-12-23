@@ -804,13 +804,13 @@ async fn resolve_art(app: &AppHandle, entry: &CatalogEntry) -> ResolvedArt {
     // sideways wipe, and scrim tint extraction run with full CORS access.
     ensure_local_hero(app, entry, &mut art).await;
 
-    // Only persist to disk when we actually retrieved SGDB URLs so a temporary
+    // Only persist to disk and memory when we actually retrieved SGDB URLs so a temporary
     // offline startup doesn't pin empty fallbacks for 24h.
     let got_any = art.capsule.is_some() || art.hero.is_some() || art.logo.is_some() || art.grid.is_some();
     if got_any {
         merge_disk_art_entry(path, entry.slug.to_string(), art.clone()).await;
+        ART_MEM.lock().unwrap().insert(entry.slug.to_string(), (Instant::now(), art.clone()));
     }
-    ART_MEM.lock().unwrap().insert(entry.slug.to_string(), (Instant::now(), art.clone()));
     art
 }
 
@@ -1210,17 +1210,19 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
     emit_downloads(app);
 
     let app_bg = app.clone();
+    let attempt_id = now_ms();
     tauri::async_runtime::spawn(async move {
         let (install_dir, default_exe_path) = install_target_paths(&base, entry);
+        let dir_existed = install_dir.exists();
         let part_path = if entry.is_zip {
-            install_dir.join(format!("{}.zip.part", entry.slug))
+            install_dir.join(format!("{}-{attempt_id}.zip.part", entry.slug))
         } else {
-            default_exe_path.with_extension("exe.part")
+            install_dir.join(format!("{}-{attempt_id}.exe.part", entry.slug))
         };
         let res = run_download(&app_bg, entry, &install_dir, &default_exe_path, &part_path, &cancel).await;
         if cancel.load(Ordering::SeqCst) {
-            if should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
-                let _ = tokio::fs::remove_file(&part_path).await;
+            let _ = tokio::fs::remove_file(&part_path).await;
+            if !dir_existed && should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
                 let _ = tokio::fs::remove_dir(&install_dir).await;
             }
             return;
@@ -1240,25 +1242,31 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
                     }
                 };
                 if !current {
+                    let _ = tokio::fs::remove_file(&part_path).await;
                     return;
                 }
                 emit_downloads(&app_bg);
                 let final_exe = if entry.is_zip {
                     let zip_p = part_path.clone();
                     let dir_p = install_dir.clone();
+                    let staging_p = install_dir.with_file_name(format!(".{}-staging-{attempt_id}", entry.folder_name));
                     let expected = entry.exe_name;
-                    let extracted = tokio::task::spawn_blocking(move || extract_zip_and_locate_exe(&zip_p, &dir_p, expected))
-                        .await
-                        .map_err(|e| format!("Extraction failed: {e}"))
-                        .and_then(|r| r);
+                    let cancel_bg = cancel.clone();
+                    let extracted = tokio::task::spawn_blocking(move || {
+                        let res = extract_zip_into_install(&zip_p, &staging_p, &dir_p, expected, &cancel_bg);
+                        let _ = std::fs::remove_dir_all(&staging_p);
+                        res
+                    })
+                    .await
+                    .map_err(|e| format!("Extraction failed: {e}"))
+                    .and_then(|r| r);
+                    let _ = tokio::fs::remove_file(&part_path).await;
                     if cancel.load(Ordering::SeqCst) {
-                        if should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
-                            let _ = tokio::fs::remove_file(&part_path).await;
+                        if !dir_existed && should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
                             let _ = tokio::fs::remove_dir_all(&install_dir).await;
                         }
                         return;
                     }
-                    let _ = tokio::fs::remove_file(&part_path).await;
                     match extracted {
                         Ok(p) => p,
                         Err(err) => {
@@ -1298,12 +1306,42 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
                     default_exe_path
                 };
                 if cancel.load(Ordering::SeqCst) {
-                    if should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
+                    if !dir_existed && should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
                         let _ = tokio::fs::remove_dir_all(&install_dir).await;
                     }
                     return;
                 }
-                let _ = register_and_cache_art(&app_bg, entry, &final_exe, &install_dir).await;
+                if let Err(err) = register_and_cache_art(&app_bg, entry, &final_exe, &install_dir, false).await {
+                    let updated = {
+                        let mut map = DOWNLOADS.lock().unwrap();
+                        if let Some(d) = map.get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, &cancel)) {
+                            d.status = "error".into();
+                            d.phase = String::new();
+                            d.speed = 0.0;
+                            d.eta = 0.0;
+                            d.error = Some(err.clone());
+                            true
+                        } else {
+                            false
+                        }
+                    };
+                    if updated {
+                        emit_downloads(&app_bg);
+                        send(
+                            &app_bg,
+                            "notify",
+                            json!({
+                                "error": true,
+                                "title": format!("Can't download {}", entry.name),
+                                "body": err,
+                                "icon": "info",
+                                "kind": "downloads",
+                                "gameId": lib_id(entry.slug),
+                            }),
+                        );
+                    }
+                    return;
+                }
                 let removed = {
                     let mut map = DOWNLOADS.lock().unwrap();
                     if is_current_attempt(&map, entry.slug, &cancel) {
@@ -1331,9 +1369,7 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
                 );
             }
             Err(err) => {
-                if !cancel.load(Ordering::SeqCst) || should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
-                    let _ = tokio::fs::remove_file(&part_path).await;
-                }
+                let _ = tokio::fs::remove_file(&part_path).await;
                 let updated = {
                     let mut map = DOWNLOADS.lock().unwrap();
                     if let Some(d) = map.get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, &cancel)) {
@@ -1380,19 +1416,19 @@ async fn run_download(
     install_dir: &Path,
     exe_path: &Path,
     part_path: &Path,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<(), String> {
     tokio::fs::create_dir_all(install_dir)
         .await
         .map_err(|e| format!("Could not create install folder: {e}"))?;
 
-    let timeout_secs = if entry.is_zip { 300 } else { 120 };
-    let mut res = metadata::client()
-        .get(entry.download_url)
-        .timeout(Duration::from_secs(timeout_secs))
-        .send()
-        .await
-        .map_err(|e| format!("Network error: {e}"))?;
+    let mut res = tokio::time::timeout(
+        Duration::from_secs(25),
+        metadata::client().get(entry.download_url).send(),
+    )
+    .await
+    .map_err(|_| "Network connection timed out.".to_string())?
+    .map_err(|e| format!("Network error: {e}"))?;
 
     if !res.status().is_success() {
         return Err(format!("Server returned HTTP {}", res.status().as_u16()));
@@ -1407,18 +1443,23 @@ async fn run_download(
     let mut last_emit = Instant::now();
     let mut done: u64 = 0;
 
-    if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
+    if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, cancel)) {
         d.phase = String::new();
         d.total = total;
     }
     emit_downloads(app);
 
-    while let Some(chunk) = res.chunk().await.map_err(|e| format!("Download interrupted: {e}"))? {
+    loop {
         if cancel.load(Ordering::SeqCst) {
             drop(file);
             let _ = tokio::fs::remove_file(part_path).await;
             return Ok(());
         }
+        let next = tokio::time::timeout(Duration::from_secs(45), res.chunk())
+            .await
+            .map_err(|_| "Download timed out waiting for data.".to_string())?
+            .map_err(|e| format!("Download interrupted: {e}"))?;
+        let Some(chunk) = next else { break };
         file.write_all(&chunk)
             .await
             .map_err(|e| format!("Could not write file: {e}"))?;
@@ -1432,7 +1473,7 @@ async fn run_download(
             } else {
                 0.0
             };
-            if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
+            if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, cancel)) {
                 d.done = done;
                 d.total = total.max(done);
                 d.speed = speed;
@@ -1461,7 +1502,7 @@ async fn run_download(
             .map_err(|e| format!("Could not finalize executable: {e}"))?;
     }
 
-    if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
+    if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, cancel)) {
         d.done = done;
         d.total = done;
         d.speed = 0.0;
@@ -1472,11 +1513,16 @@ async fn run_download(
 }
 
 fn dir_size(dir: &Path) -> u64 {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
     let mut total = 0u64;
     let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
     for entry in rd.flatten() {
         let path = entry.path();
-        if let Ok(meta) = entry.metadata() {
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            if meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0 {
+                continue;
+            }
             if meta.is_file() {
                 total = total.saturating_add(meta.len());
             } else if meta.is_dir() {
@@ -1509,10 +1555,80 @@ fn collect_exes(dir: &Path, depth: usize, out: &mut Vec<(PathBuf, u64)>) {
     }
 }
 
+const MAX_ZIP_ENTRIES: usize = 20_000;
+const MAX_ZIP_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
+fn copy_dir_overlay(src: &Path, dst: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dst).map_err(|e| format!("Could not create directory: {e}"))?;
+    for entry in std::fs::read_dir(src).map_err(|e| format!("Could not read staging directory: {e}"))? {
+        let entry = entry.map_err(|e| format!("Could not read directory entry: {e}"))?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        let ty = entry.file_type().map_err(|e| format!("Could not inspect entry: {e}"))?;
+        if ty.is_dir() {
+            copy_dir_overlay(&from, &to)?;
+        } else if ty.is_file() {
+            if to.exists() {
+                let _ = std::fs::remove_file(&to);
+            }
+            if std::fs::rename(&from, &to).is_err() {
+                std::fs::copy(&from, &to).map_err(|e| format!("Could not move extracted file: {e}"))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn extract_zip_into_install(
+    zip_path: &Path,
+    staging_dir: &Path,
+    install_dir: &Path,
+    expected_exe: &str,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, String> {
+    let _ = std::fs::remove_dir_all(staging_dir);
+    extract_zip_and_locate_exe_with_cancel(zip_path, staging_dir, expected_exe, cancel)?;
+    if cancel.load(Ordering::SeqCst) {
+        return Err("Cancelled.".into());
+    }
+    copy_dir_overlay(staging_dir, install_dir)?;
+    let mut exes = Vec::new();
+    collect_exes(install_dir, 0, &mut exes);
+    if let Some((exact, _)) = exes.iter().find(|(p, _)| {
+        p.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.eq_ignore_ascii_case(expected_exe))
+    }) {
+        return Ok(exact.clone());
+    }
+    exes.into_iter()
+        .filter(|(p, _)| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+            !name.starts_with("unins") && !name.starts_with("vcredist") && !name.starts_with("dxsetup") && !name.starts_with("crash")
+        })
+        .max_by_key(|(_, sz)| *sz)
+        .map(|(p, _)| p)
+        .ok_or_else(|| "No executable found inside downloaded archive.".to_string())
+}
+
+#[cfg(test)]
 fn extract_zip_and_locate_exe(zip_path: &Path, install_dir: &Path, expected_exe: &str) -> Result<PathBuf, String> {
+    extract_zip_and_locate_exe_with_cancel(zip_path, install_dir, expected_exe, &AtomicBool::new(false))
+}
+
+fn extract_zip_and_locate_exe_with_cancel(
+    zip_path: &Path,
+    install_dir: &Path,
+    expected_exe: &str,
+    cancel: &AtomicBool,
+) -> Result<PathBuf, String> {
+    use std::io::Read;
     use std::path::Component;
     let file = std::fs::File::open(zip_path).map_err(|e| format!("Could not open downloaded archive: {e}"))?;
     let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("Invalid ZIP archive: {e}"))?;
+    if archive.len() > MAX_ZIP_ENTRIES {
+        return Err("Archive contains too many files.".into());
+    }
 
     // Check if all safe file entries live under a single top-level wrapper folder.
     let mut common_root: Option<String> = None;
@@ -1543,9 +1659,13 @@ fn extract_zip_and_locate_exe(zip_path: &Path, install_dir: &Path, expected_exe:
     let strip_root = single_wrapper && saw_file;
 
     std::fs::create_dir_all(install_dir).map_err(|e| format!("Could not create install folder: {e}"))?;
+    let mut total_written = 0u64;
     for i in 0..archive.len() {
+        if cancel.load(Ordering::SeqCst) {
+            return Err("Cancelled.".into());
+        }
         let mut entry = archive.by_index(i).map_err(|e| format!("Could not read archive entry: {e}"))?;
-        let Some(enclosed) = entry.enclosed_name().map(PathBuf::from) else {
+        let Some(enclosed) = entry.enclosed_name() else {
             // Skip any path-traversal or absolute entries.
             continue;
         };
@@ -1567,8 +1687,17 @@ fn extract_zip_and_locate_exe(zip_path: &Path, install_dir: &Path, expected_exe:
             if let Some(parent) = out_path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| format!("Could not create parent directory: {e}"))?;
             }
+            let remaining = MAX_ZIP_BYTES.saturating_sub(total_written);
+            if remaining == 0 {
+                return Err("Extracted archive exceeds size limit.".into());
+            }
             let mut out_file = std::fs::File::create(&out_path).map_err(|e| format!("Could not extract file: {e}"))?;
-            std::io::copy(&mut entry, &mut out_file).map_err(|e| format!("Could not write extracted file: {e}"))?;
+            let copied = std::io::copy(&mut (&mut entry).take(remaining.saturating_add(1)), &mut out_file)
+                .map_err(|e| format!("Could not write extracted file: {e}"))?;
+            total_written = total_written.saturating_add(copied);
+            if total_written > MAX_ZIP_BYTES {
+                return Err("Extracted archive exceeds size limit.".into());
+            }
         }
     }
 
@@ -1623,7 +1752,7 @@ pub async fn link_local(app: &AppHandle, slug: &str, exe_path: &str) -> Result<V
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
 
-    let game = register_and_cache_art(app, entry, &path, &install_dir).await?;
+    let game = register_and_cache_art(app, entry, &path, &install_dir, true).await?;
     send(
         app,
         "notify",
@@ -1664,12 +1793,16 @@ async fn register_and_cache_art(
     entry: &'static CatalogEntry,
     exe_path: &Path,
     install_dir: &Path,
+    linked_local: bool,
 ) -> Result<Value, String> {
     let id = lib_id(entry.slug);
     let exe_str = exe_path.to_string_lossy().to_string();
     let dir_str = install_dir.to_string_lossy().to_string();
-    let size_on_disk = if entry.is_zip {
-        let s = dir_size(install_dir);
+    let size_on_disk = if entry.is_zip && !linked_local {
+        let dir_for_size = install_dir.to_path_buf();
+        let s = tauri::async_runtime::spawn_blocking(move || dir_size(&dir_for_size))
+            .await
+            .unwrap_or(0);
         if s > 0 { s } else { entry.disk_size }
     } else {
         std::fs::metadata(exe_path).map(|m| m.len()).unwrap_or(entry.disk_size)
@@ -1759,6 +1892,7 @@ async fn register_and_cache_art(
             obj.insert("exe".into(), json!(exe_str));
             obj.insert("path".into(), json!(exe_str));
             obj.insert("installDir".into(), json!(dir_str));
+            obj.insert("linkedLocal".into(), json!(linked_local));
             obj.insert("sizeOnDisk".into(), json!(size_on_disk));
             obj.insert("launch".into(), launch.clone());
             obj.insert("direct".into(), launch);
@@ -1781,6 +1915,7 @@ async fn register_and_cache_art(
                 "exe": exe_str,
                 "path": exe_str,
                 "installDir": dir_str,
+                "linkedLocal": linked_local,
                 "sizeOnDisk": size_on_disk,
                 "launch": launch.clone(),
                 "direct": launch,
@@ -2346,6 +2481,27 @@ mod tests {
         assert_eq!(loaded.get("game-a").and_then(|a| a.hero.as_deref()), Some("https://example.com/a.jpg"));
         assert_eq!(loaded.get("game-b").and_then(|a| a.hero.as_deref()), Some("https://example.com/b.jpg"));
 
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn extract_zip_aborts_immediately_when_cancelled() {
+        let base = std::env::temp_dir().join(format!("3n-zip-cancel-test-{}", now_ms()));
+        std::fs::create_dir_all(&base).unwrap();
+        let zip_path = base.join("test.zip");
+        let install_dir = base.join("out");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+            zw.start_file("game.exe", opts).unwrap();
+            std::io::Write::write_all(&mut zw, b"MZ").unwrap();
+            zw.finish().unwrap();
+        }
+        let cancel = AtomicBool::new(true);
+        let res = extract_zip_and_locate_exe_with_cancel(&zip_path, &install_dir, "game.exe", &cancel);
+        assert!(res.is_err());
+        assert!(!install_dir.join("game.exe").exists());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

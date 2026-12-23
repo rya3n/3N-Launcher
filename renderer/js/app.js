@@ -58,7 +58,7 @@ export const router = {
       if (g) openAchievements(g);
       return;
     }
-    if (!views[name]) return;
+    if (!this.views[name]) return;
     const prev = this.current;
     if (prev && prev.name === name) {
       prev.show(params, 'same');

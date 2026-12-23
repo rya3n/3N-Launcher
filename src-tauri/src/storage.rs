@@ -216,6 +216,15 @@ fn locate(g: &Value, games: &[Value], guard: &[String]) -> Option<At> {
         if d.is_empty() || !Path::new(&d).exists() {
             return None;
         }
+        if g["linkedLocal"] == true {
+            return Some(At {
+                root: Some(d),
+                drive: None,
+                deletable: false,
+                reason: Some("unknown"),
+                launcher: None,
+            });
+        }
         let same = |o: &Value| std::ptr::eq(o, g) || (o["id"] == g["id"]);
         let others: Vec<String> = games
             .iter()

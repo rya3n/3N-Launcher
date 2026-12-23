@@ -367,6 +367,10 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
   display: block;
 }
 
+.tile-art img[data-art-failed="true"] {
+  visibility: hidden;
+}
+
 .tile-art.cover .ta-img {
   width: 100%;
   height: 100%;

@@ -123,14 +123,20 @@ fn install_steam_avatar(avatars_dir: &Path, steam_id64: &str, src: &Path) -> Opt
     fs::create_dir_all(avatars_dir).ok()?;
     let target = avatars_dir.join(&filename);
     if !target.is_file() {
-        fs::write(&target, &bytes).ok()?;
+        let tmp = avatars_dir.join(format!("{filename}.{}.tmp", std::process::id()));
+        fs::write(&tmp, &bytes).ok()?;
+        if fs::rename(&tmp, &target).is_err() {
+            let _ = fs::remove_file(&tmp);
+            return None;
+        }
     }
 
-    // Remove stale auto-synced Steam avatar files so the folder stays clean.
+    // Remove stale auto-synced Steam avatar files ONLY for this Steam account so other profiles stay intact.
+    let prefix = format!("steam-{safe_id}-");
     if let Ok(entries) = fs::read_dir(avatars_dir) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("steam-") && name != filename {
+            if name.starts_with(&prefix) && name != filename {
                 let _ = fs::remove_file(entry.path());
             }
         }
@@ -168,10 +174,10 @@ pub fn apply_steam_profile(avatars_dir: &Path, settings: &mut Value, profile: &S
         }
     }
 
-    // 2. Avatar image sync
+    // 2. Avatar image sync (respect explicit user reset back to a built-in PS5 preset when synced_avatar is already set).
     let cur_avatar = map.get("avatarImage").and_then(Value::as_str).unwrap_or("").trim().to_string();
     let synced_avatar = map.get("steamProfileSyncedAvatar").and_then(Value::as_str).unwrap_or("").to_string();
-    let can_update_avatar = cur_avatar.is_empty()
+    let can_update_avatar = (cur_avatar.is_empty() && synced_avatar.is_empty())
         || (!synced_avatar.is_empty() && cur_avatar == synced_avatar)
         || cur_avatar.starts_with(STEAM_AVATAR_PREFIX);
 
@@ -190,25 +196,25 @@ pub fn apply_steam_profile(avatars_dir: &Path, settings: &mut Value, profile: &S
         }
     }
 
-    // 3. Mirror active profile into `profiles` array if present (matches renderer/js/profiles.js).
-    let active_id = map.get("profileId").and_then(Value::as_str).map(str::to_string);
-    let active_name = map.get("profileName").cloned().unwrap_or(json!("Player"));
-    let active_image = map.get("avatarImage").cloned().unwrap_or(Value::Null);
+    // 3. Mirror active profile into `profiles` array only when sync changed something.
+    if changed {
+        let active_id = map.get("profileId").and_then(Value::as_str).map(str::to_string);
+        let active_name = map.get("profileName").cloned().unwrap_or(json!("Player"));
+        let active_image = map.get("avatarImage").cloned().unwrap_or(Value::Null);
 
-    if let Some(Value::Array(list)) = map.get_mut("profiles") {
-        if !list.is_empty() {
-            let idx = active_id
-                .as_deref()
-                .and_then(|id| list.iter().position(|p| p.get("id").and_then(Value::as_str) == Some(id)))
-                .unwrap_or(0);
-            if let Some(Value::Object(p)) = list.get_mut(idx) {
-                if p.get("name") != Some(&active_name) {
-                    p.insert("name".into(), active_name);
-                    changed = true;
-                }
-                if p.get("image") != Some(&active_image) {
-                    p.insert("image".into(), active_image);
-                    changed = true;
+        if let Some(Value::Array(list)) = map.get_mut("profiles") {
+            if !list.is_empty() {
+                let idx = active_id
+                    .as_deref()
+                    .and_then(|id| list.iter().position(|p| p.get("id").and_then(Value::as_str) == Some(id)))
+                    .unwrap_or(0);
+                if let Some(Value::Object(p)) = list.get_mut(idx) {
+                    if p.get("name") != Some(&active_name) {
+                        p.insert("name".into(), active_name);
+                    }
+                    if p.get("image") != Some(&active_image) {
+                        p.insert("image".into(), active_image);
+                    }
                 }
             }
         }
@@ -385,6 +391,38 @@ mod tests {
         assert!(!sync_on_startup(&base, &mut settings));
         assert_eq!(settings["profileName"], "Player");
         assert!(settings["avatarImage"].is_null());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn keeps_cleared_avatar_preset_and_preserves_other_accounts_files() {
+        let base = temp_dir("preset-multi");
+        let avatars = base.join("avatars");
+        fs::create_dir_all(&avatars).unwrap();
+        let other_avatar = avatars.join("steam-76561198000000999-aabbccddeeff.png");
+        fs::write(&other_avatar, b"other-account-png").unwrap();
+        let src = base.join("new.png");
+        fs::write(&src, b"my-account-png").unwrap();
+
+        let installed = install_steam_avatar(&avatars, "76561198000000001", &src);
+        assert!(installed.is_some());
+        assert!(other_avatar.is_file(), "must not delete another Steam account's avatar");
+
+        // User cleared their synced avatar to use a built-in PS5 preset: do not overwrite it back.
+        let mut settings = json!({
+            "profileName": "SamplePlayer",
+            "steamProfileSyncedName": "SamplePlayer",
+            "avatarImage": "",
+            "steamProfileSyncedAvatar": "app://avatar/steam-76561198000000001-111111111111.png"
+        });
+        let p = SteamProfile {
+            steam_id64: "76561198000000001".into(),
+            persona_name: Some("SamplePlayer".into()),
+            avatar_source: Some(src),
+        };
+        assert!(!apply_steam_profile(&avatars, &mut settings, &p));
+        assert_eq!(settings["avatarImage"], "");
 
         let _ = fs::remove_dir_all(&base);
     }

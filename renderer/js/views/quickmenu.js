@@ -688,7 +688,7 @@ export class QuickMenu {
         img = h(
           'div',
           { class: 'qc-img', style: c.img ? { backgroundImage: `url("${c.img}")` } : {}, html: c.img ? '' : icon(c.icon || 'bell') },
-          c.logo ? h('img', { class: 'qc-logo', src: c.logo, alt: '' }) : null
+          c.logo ? h('img', { class: 'qc-logo', src: c.logo, alt: '', onerror: (e) => e.currentTarget.remove() }) : null
         );
       }
       if (c.download) img.append(h('div', { class: 'qc-dl-bar' }, h('i')));
@@ -1492,6 +1492,8 @@ export class QuickMenu {
       put(
         `<span class="qp-sw-cover">${img ? `<img src="${escapeHtml(img)}" alt="">` : icon(ic)}</span><span class="qp-text"><span class="qp-label">${escapeHtml(typeof r.label === 'function' ? r.label() : r.label)}</span>${sub ? `<span class="qp-sub">${escapeHtml(sub)}</span>` : ''}</span>${r.chevron ? `<span class="qp-chev">${icon('chevronRight')}</span>` : ''}`
       );
+      const swImg = el.querySelector('.qp-sw-cover img');
+      if (swImg) swImg.onerror = () => { swImg.parentElement.innerHTML = icon(ic); };
       return;
     }
     if (r.type === 'download') {
@@ -1503,6 +1505,8 @@ export class QuickMenu {
       put(
         `<span class="qp-dl-cover">${img ? `<img src="${escapeHtml(img)}" alt="">` : icon('download')}</span><span class="qp-text"><span class="qp-label">${escapeHtml(d.name)}</span><span class="qp-dl-line"><span>${escapeHtml(dlStatus(d))}</span><span>${escapeHtml(right)}</span></span><span class="qp-dl-bar${pulsing(d) ? ' pulse' : ''}"><i style="width:${Math.max(d.status === 'downloading' ? 1 : 0, Math.round(progressOf(d) * 1000) / 10)}%"></i></span></span>`
       );
+      const dlImg = el.querySelector('.qp-dl-cover img');
+      if (dlImg) dlImg.onerror = () => { dlImg.parentElement.innerHTML = icon('download'); };
       return;
     }
     if (r.type === 'member') {

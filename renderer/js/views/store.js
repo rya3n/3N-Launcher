@@ -114,13 +114,28 @@ export function ownedGame(appid, item = null) {
 
 /** A featured game for Home's Steam Store tile (its art and name), once loaded. */
 let featuredCache = null;
+let featuredLang = null;
+let featuredResolved = null;
+export function peekStoreFeatured() {
+  return featuredLang === lang() ? featuredResolved : null;
+}
 export function storeFeatured() {
-  if (!featuredCache) {
+  const cur = lang();
+  if (!featuredCache || featuredLang !== cur) {
+    featuredLang = cur;
+    featuredResolved = null;
     featuredCache = api
-      .storeFeatured(lang())
-      .then((r) => (r && r.items) || [])
+      .storeFeatured(cur)
+      .then((r) => {
+        const items = (r && r.items) || [];
+        if (featuredLang === cur) {
+          if (items.length) featuredResolved = items;
+          else featuredCache = null;
+        }
+        return items;
+      })
       .catch(() => {
-        featuredCache = null;
+        if (featuredLang === cur) featuredCache = null;
         return [];
       });
   }
@@ -129,13 +144,28 @@ export function storeFeatured() {
 
 /** A featured game for Home's Epic Games Store tile (its art and name), once loaded. */
 let epicFeaturedCache = null;
+let epicFeaturedLang = null;
+let epicFeaturedResolved = null;
+export function peekEpicFeatured() {
+  return epicFeaturedLang === lang() ? epicFeaturedResolved : null;
+}
 export function epicStoreFeatured() {
-  if (!epicFeaturedCache) {
+  const cur = lang();
+  if (!epicFeaturedCache || epicFeaturedLang !== cur) {
+    epicFeaturedLang = cur;
+    epicFeaturedResolved = null;
     epicFeaturedCache = api
-      .epicstoreFeatured(lang())
-      .then((r) => (r && r.items) || [])
+      .epicstoreFeatured(cur)
+      .then((r) => {
+        const items = (r && r.items) || [];
+        if (epicFeaturedLang === cur) {
+          if (items.length) epicFeaturedResolved = items;
+          else epicFeaturedCache = null;
+        }
+        return items;
+      })
       .catch(() => {
-        epicFeaturedCache = null;
+        if (epicFeaturedLang === cur) epicFeaturedCache = null;
         return [];
       });
   }
@@ -144,13 +174,28 @@ export function epicStoreFeatured() {
 
 /** A featured game for Home's 3N Store tile (its art and name), once loaded. */
 let store3nFeaturedCache = null;
+let store3nFeaturedLang = null;
+let store3nFeaturedResolved = null;
+export function peekStore3nFeatured() {
+  return store3nFeaturedLang === lang() ? store3nFeaturedResolved : null;
+}
 export function store3nFeatured() {
-  if (!store3nFeaturedCache) {
+  const cur = lang();
+  if (!store3nFeaturedCache || store3nFeaturedLang !== cur) {
+    store3nFeaturedLang = cur;
+    store3nFeaturedResolved = null;
     store3nFeaturedCache = api
-      .store3nFeatured(lang())
-      .then((r) => (r && r.items) || [])
+      .store3nFeatured(cur)
+      .then((r) => {
+        const items = (r && r.items) || [];
+        if (store3nFeaturedLang === cur) {
+          if (items.length) store3nFeaturedResolved = items;
+          else store3nFeaturedCache = null;
+        }
+        return items;
+      })
       .catch(() => {
-        store3nFeaturedCache = null;
+        if (store3nFeaturedLang === cur) store3nFeaturedCache = null;
         return [];
       });
   }
@@ -168,9 +213,11 @@ export function heroOf(item) {
 /* Tiles                                                               */
 /* ------------------------------------------------------------------ */
 
+const SAFE_STORE3N_REPO_RE = /^https:\/\/github\.com\/(rya3n|snesrev|HarbourMasters|Zelda64Recomp|hedge-dev)\//;
+
 /** A picture from Steam's CDN (streamed, not saved); fallback when it isn't there. */
-function remoteImg(src, fallback = null, cls = '') {
-  const img = h('img', { class: cls, alt: '', loading: 'eager', decoding: 'async', draggable: 'false' });
+function remoteImg(src, fallback = null, cls = '', eager = false) {
+  const img = h('img', { class: cls, alt: '', loading: eager ? 'eager' : 'lazy', decoding: 'async', draggable: 'false' });
   img.onerror = () => {
     if (fallback && img.getAttribute('src') !== fallback) {
       img.classList.add('fallback');
@@ -227,11 +274,11 @@ const nearStore = new IntersectionObserver((entries) => {
     nearStore.unobserve(el);
     const art = el.firstElementChild;
     const a = el._item.art;
-    if (el.classList.contains('wide')) art.append(remoteImg(a.main || a.header, a.header));
-    else if (a.hasCapsule) art.append(remoteImg(a.capsule, a.header));
+    if (el.classList.contains('wide')) art.append(remoteImg(a.main || a.header, a.header, '', true));
+    else if (a.hasCapsule) art.append(remoteImg(a.capsule, a.header, '', true));
     else {
       art.classList.add('headed');
-      art.append(remoteImg(a.header, null, 'st-blur'), remoteImg(a.header, null, 'st-head'));
+      art.append(remoteImg(a.header, null, 'st-blur', true), remoteImg(a.header, null, 'st-head', true));
     }
   }
 }, { rootMargin: '60%' });
@@ -1080,7 +1127,7 @@ export function storeItemOptions(item, anchor) {
   const g = ownedGame(item.appid, item);
   const dlMeta = g && !isInstalled(g) ? downloadButtonMeta(g) : null;
   if (item.source === 'store3n') {
-    const repoUrl = /^https:\/\/github\.com\/(rya3n|snesrev|HarbourMasters|Zelda64Recomp|hedge-dev)\//.test(String(item.repoUrl || '')) ? item.repoUrl : '';
+    const repoUrl = SAFE_STORE3N_REPO_RE.test(String(item.repoUrl || '')) ? item.repoUrl : '';
     return optionsMenu({
       title: item.name,
       anchor,
@@ -1471,6 +1518,8 @@ export class StoreAppView {
     sfx.select();
     const it = this.item;
     const g = ownedGame(this.appid, it);
+    const rawRepoUrl = (this.details && this.details.repoUrl) || (it && it.repoUrl) || '';
+    const repoUrl = this.is3n && SAFE_STORE3N_REPO_RE.test(String(rawRepoUrl)) ? rawRepoUrl : '';
     optionsMenu({
       title: (it && it.name) || '',
       anchor,
@@ -1479,8 +1528,8 @@ export class StoreAppView {
         this.is3n
           ? { label: 'Link Local Executable…', icon: 'folder', run: () => linkStore3nLocal(it || { appid: this.appid, slug: this.store3nSlug, name: '' }) }
           : null,
-        this.is3n && ((this.details && this.details.repoUrl) || (it && it.repoUrl))
-          ? { label: 'View on GitHub', icon: 'external', run: () => api.openExternal((this.details && this.details.repoUrl) || it.repoUrl) }
+        repoUrl
+          ? { label: 'View on GitHub', icon: 'external', run: () => api.openExternal(repoUrl) }
           : null,
         this.is3n
           ? null
