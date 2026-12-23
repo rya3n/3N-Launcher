@@ -16,7 +16,7 @@ import { openChat } from '../ui/chat.js';
 import { launchGame, PAD_EMULATION as EMULATION, emulationName, controllerModeLabel, padEmulationLabel, pickControllerMode, pickPadEmulation } from '../ui/gameactions.js';
 import { tileArt } from '../ui/tiles.js';
 import { CLOUD_APPS, cloudHeroUrl, continueCloudApp } from '../ui/cloudapps.js';
-import { cachedAchievements, achievementsFor, summarizeTrophies, gradeIconHtml, GRADES } from '../ui/achievements.js';
+import { cachedAchievements, achievementsFor, summarizeTrophies, gradeIconHtml, GRADES, openAchievements } from '../ui/achievements.js';
 import { designArt } from '../appearance.js';
 import { powerOptions } from '../power.js';
 import { renderHints, glyph } from '../ui/glyphs.js';
@@ -230,7 +230,17 @@ export class QuickMenu {
       if (this.panelIs('accessories')) this.rebuildPanel();
     });
     on('downloads', () => this.ctl && this.onDownloads());
-    on('achievements', () => this.ctl && !this.panel && this.cardSignature() !== this.cardSig && this.renderCards(false));
+    on('achievements', () => {
+      if (!this.ctl || this.panel) return;
+      const g = currentGame();
+      if (g && !cachedAchievements(g)) {
+        achievementsFor(g, { rarity: true })
+          .then(() => this.ctl && !this.panel && this.cardSignature() !== this.cardSig && this.renderCards(false))
+          .catch(() => {});
+        return;
+      }
+      if (this.cardSignature() !== this.cardSig) this.renderCards(false);
+    });
     on('capture-saved', () => this.ctl && !this.panel && this.cardSignature() !== this.cardSig && this.renderCards(false));
     on('media', () => this.ctl && this.onMedia());
     on('volume', () => {
@@ -497,7 +507,8 @@ export class QuickMenu {
           sub: sum.known ? `${sum.percent}% · ${sum.unlocked}/${sum.total}` : `–/${sum.total}`,
           run: () => {
             this.close();
-            this.router.open('trophies', { id: playing.id });
+            if (this.overlay) this.router.open('trophies', { id: playing.id });
+            else openAchievements(playing);
           },
         });
       }
@@ -844,7 +855,7 @@ export class QuickMenu {
     this.updatePartyIcon();
     const playingNow = currentGame();
     if (playingNow) {
-      achievementsFor(playingNow)
+      achievementsFor(playingNow, { rarity: true })
         .then(() => this.ctl && !this.panel && this.cardSignature() !== this.cardSig && this.renderCards(false))
         .catch(() => {});
     }
@@ -1479,7 +1490,7 @@ export class QuickMenu {
       const ic = r.icon || 'gamepad';
       const sub = typeof r.sub === 'function' ? r.sub() : r.sub;
       put(
-        `<span class="qp-sw-cover">${img ? `<img src="${escapeHtml(img)}" alt="">` : icon(ic)}</span><span class="qp-text"><span class="qp-label">${escapeHtml(t(typeof r.label === 'function' ? r.label() : r.label))}</span>${sub ? `<span class="qp-sub">${escapeHtml(t(sub))}</span>` : ''}</span>${r.chevron ? `<span class="qp-chev">${icon('chevronRight')}</span>` : ''}`
+        `<span class="qp-sw-cover">${img ? `<img src="${escapeHtml(img)}" alt="">` : icon(ic)}</span><span class="qp-text"><span class="qp-label">${escapeHtml(typeof r.label === 'function' ? r.label() : r.label)}</span>${sub ? `<span class="qp-sub">${escapeHtml(sub)}</span>` : ''}</span>${r.chevron ? `<span class="qp-chev">${icon('chevronRight')}</span>` : ''}`
       );
       return;
     }
@@ -2448,7 +2459,7 @@ export class QuickMenu {
     const pads = connectedPads().filter(
       (p) =>
         !(hasDs && /product:\s*0?(ce6|df2)/i.test(p.id)) &&
-        !(hasDs4 && (/product:\s*0?(5c4|9cc)/i.test(p.id) || /dualshock|wireless controller/i.test(p.id))) &&
+        !(hasDs4 && (/product:\s*0?(5c4|9cc)/i.test(p.id) || /dualshock\s*4/i.test(p.id) || (/054c/i.test(p.id) && !/0?(ce6|df2)/i.test(p.id) && /wireless controller/i.test(p.id)))) &&
         !(xbox && /xinput|xbox/i.test(p.id))
     );
     rows.push(
@@ -2757,6 +2768,9 @@ export class QuickMenu {
         });
       },
     }));
+    if (!dls.length) {
+      rows.push({ type: 'section', label: 'No downloads in progress.' });
+    }
     rows.push({
       icon: 'download',
       label: 'Open Downloads',

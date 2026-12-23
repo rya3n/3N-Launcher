@@ -1147,17 +1147,44 @@ fn manifest_targets(app: &AppHandle, appid: &str) -> Vec<(String, String)> {
     out
 }
 
+const ACTIVE_OR_PENDING_FLAGS: u32 = UPDATE_REQUIRED | UPDATE_RUNNING | UPDATE_STARTED | UPDATE_PAUSED;
+
+fn has_active_or_pending_flags(flags: u32) -> bool {
+    (flags & ACTIVE_OR_PENDING_FLAGS) != 0
+}
+
+fn is_reparse_point(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
+    match fs::symlink_metadata(path) {
+        Ok(meta) => meta.file_type().is_symlink() || (meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT) != 0,
+        Err(_) => false,
+    }
+}
+
 fn safe_install_dir(lib: &str, installdir: &str) -> Option<String> {
-    if installdir.is_empty() {
+    if installdir.is_empty()
+        || installdir.contains(['/', '\\', ':', '\0'])
+        || installdir == "."
+        || installdir == ".."
+    {
         return None;
     }
-    let common = crate::util::join(&[lib, "common"]);
-    let dir = crate::util::resolve(&crate::util::join(&[&common, installdir]));
-    if dir.to_lowercase().starts_with(&format!("{}\\", common.to_lowercase())) {
-        Some(dir)
-    } else {
-        None
+    // Win32 strips trailing spaces and dots, turning " " or "..." into steamapps\common itself.
+    let trimmed = installdir.trim().trim_end_matches('.');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." || trimmed != installdir {
+        return None;
     }
+    let common = crate::util::resolve(&crate::util::join(&[lib, "common"]));
+    let dir = crate::util::resolve(&crate::util::join(&[&common, installdir]));
+    let parent = Path::new(&dir).parent()?.to_string_lossy().to_string();
+    if !parent.eq_ignore_ascii_case(&common) {
+        return None;
+    }
+    if Path::new(&dir).exists() && is_reparse_point(Path::new(&dir)) {
+        return None;
+    }
+    Some(dir)
 }
 
 async fn remove_paths(paths: Vec<String>) {
@@ -1201,7 +1228,13 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
             let r: Result<(), String> = async {
                 stop_steam(app).await?;
                 let text = fs::read_to_string(&manifest).map_err(|e| e.to_string())?;
-                if let Some((new_text, old, flags)) = patch_state_flags(&text, |old| (old & !(UPDATE_RUNNING | UPDATE_STARTED)) | UPDATE_PAUSED) {
+                if let Some((new_text, old, flags)) = patch_state_flags(&text, |old| {
+                    if !has_active_or_pending_flags(old) {
+                        old
+                    } else {
+                        (old & !(UPDATE_RUNNING | UPDATE_STARTED)) | UPDATE_PAUSED
+                    }
+                }) {
                     if flags != old {
                         crate::util::atomic_write(Path::new(&manifest), new_text)?;
                     }
@@ -1216,7 +1249,7 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
                 Ok(())
             }
             .await;
-            let restart = if was_running { start_steam(app).await } else { Ok(()) };
+            let restart = if was_running && !steam_process() { start_steam(app).await } else { Ok(()) };
             d(app).restarting_steam.store(false, Ordering::SeqCst);
             let a = app.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
@@ -1257,7 +1290,13 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
                     let Ok(text) = fs::read_to_string(manifest) else { continue };
                     let parsed = vdf::parse(&text);
                     let state = vdf::get_ci(&parsed, &["AppState"]);
-                    let flags = state.and_then(|s| vdf::str_ci(s, &["StateFlags"])).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+                    // Fail closed: never treat missing/corrupt StateFlags as a fresh install.
+                    let Some(flags) = state
+                        .and_then(|s| vdf::str_ci(s, &["StateFlags"]))
+                        .and_then(|s| s.parse::<u32>().ok())
+                    else {
+                        continue;
+                    };
                     let installdir = state.and_then(|s| vdf::str_ci(s, &["installdir"])).unwrap_or_default().to_string();
                     if is_fresh_install_flags(flags) {
                         let mut paths = vec![manifest.clone()];
@@ -1275,21 +1314,27 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
                         }
                         remove_paths(paths).await;
                         deleted_fresh = true;
-                    } else {
+                    } else if has_active_or_pending_flags(flags) {
                         remove_paths(vec![
                             crate::util::join(&[lib, "downloading", appid]),
                             crate::util::join(&[lib, "temp", appid]),
                         ])
                         .await;
-                        let updated = patch_state_flags(&text, |old| (old & !(UPDATE_RUNNING | UPDATE_STARTED | UPDATE_PAUSED)) | INSTALLED | UPDATE_REQUIRED)
-                            .map(|(t, _, _)| reset_manifest_progress(&t));
+                        let updated = patch_state_flags(&text, |old| {
+                            if !has_active_or_pending_flags(old) {
+                                old
+                            } else {
+                                (old & !(UPDATE_RUNNING | UPDATE_STARTED | UPDATE_PAUSED)) | INSTALLED | UPDATE_REQUIRED
+                            }
+                        })
+                        .map(|(t, _, _)| reset_manifest_progress(&t));
                         if let Some(new_text) = updated {
                             let _ = crate::util::atomic_write(Path::new(manifest), new_text);
                         }
                     }
                 }
             }
-            let restart = if was_running { start_steam(app).await } else { Ok(()) };
+            let restart = if was_running && !steam_process() { start_steam(app).await } else { Ok(()) };
             d(app).restarting_steam.store(false, Ordering::SeqCst);
             let a = app.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
@@ -1831,5 +1876,31 @@ mod tests {
         assert!(out.contains("\"BytesDownloaded\"\t\t\"0\""));
         assert!(out.contains("\"BytesToStage\"\t\t\"9000\""));
         assert!(out.contains("\"BytesStaged\"\t\t\"0\""));
+    }
+
+    #[test]
+    fn safe_install_dir_rejects_traversal_and_win32_trailing_space_dot() {
+        let lib = r"C:\SteamLibrary\steamapps";
+        assert!(safe_install_dir(lib, "").is_none());
+        assert!(safe_install_dir(lib, " ").is_none());
+        assert!(safe_install_dir(lib, ".").is_none());
+        assert!(safe_install_dir(lib, "..").is_none());
+        assert!(safe_install_dir(lib, "...").is_none());
+        assert!(safe_install_dir(lib, ". ").is_none());
+        assert!(safe_install_dir(lib, "Game ").is_none());
+        assert!(safe_install_dir(lib, "Game.").is_none());
+        assert!(safe_install_dir(lib, r"foo\bar").is_none());
+        assert!(safe_install_dir(lib, "foo/bar").is_none());
+        assert!(safe_install_dir(lib, r"C:\Windows").is_none());
+        assert!(safe_install_dir(lib, "MyGame").is_some_and(|p| p.ends_with(r"\steamapps\common\MyGame")));
+    }
+
+    #[test]
+    fn active_or_pending_flags_excludes_fully_installed() {
+        assert!(!has_active_or_pending_flags(INSTALLED));
+        assert!(has_active_or_pending_flags(INSTALLED | UPDATE_REQUIRED));
+        assert!(has_active_or_pending_flags(INSTALLED | UPDATE_PAUSED));
+        assert!(has_active_or_pending_flags(INSTALLED | UPDATE_RUNNING));
+        assert!(has_active_or_pending_flags(UPDATE_STARTED));
     }
 }

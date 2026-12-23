@@ -94,16 +94,18 @@ export function fmtSpeed(bytesPerSecond) {
   return `${megabits.toFixed(megabits < 1 ? 2 : 1)} Mb/s`;
 }
 
+const hasControlApi = () => typeof api.downloadsControl === 'function';
+
 export function isSteamDownload(d) {
   return !!d && /^\d+$/.test(String(d.appid || '')) && d.source !== 'epic' && !d.legendary && !d.xbox && !d.store3n;
 }
 
 export function canPauseDownload(d) {
-  return !!d && (d.legendary || d.xbox || isSteamDownload(d));
+  return !!d && (d.legendary || d.xbox || (isSteamDownload(d) && hasControlApi()));
 }
 
 export function canCancelDownload(d) {
-  return !!d && (d.legendary || d.xbox || d.store3n || isSteamDownload(d));
+  return !!d && (d.legendary || d.xbox || d.store3n || (isSteamDownload(d) && hasControlApi()));
 }
 
 export function primaryDownloadMeta(d) {
@@ -143,7 +145,7 @@ export async function resumeDownload(d) {
   try {
     if (d.store3n) {
       await api.downloadsControl(d.appid, 'retry');
-    } else if (d.xbox || d.legendary || isSteamDownload(d)) {
+    } else if ((d.xbox || d.legendary || isSteamDownload(d)) && hasControlApi()) {
       await api.downloadsControl(d.appid, 'resume');
     } else {
       const g = d.gameId ? findGame(d.gameId) : null;

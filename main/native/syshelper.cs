@@ -7674,8 +7674,33 @@ namespace PS5GameLauncher
             if (!askedBorderless)
             {
                 // No yellow capture border around the game (Windows 11; allowed for desktop apps).
+                // Resolved via reflection so syshelper still compiles on Windows 10 WinMetadata.
                 askedBorderless = true;
-                try { Async.Await(Windows.Graphics.Capture.GraphicsCaptureAccess.RequestAccessAsync(Windows.Graphics.Capture.GraphicsCaptureAccessKind.Borderless), 3000); } catch { }
+                try
+                {
+                    var accessType = Type.GetType("Windows.Graphics.Capture.GraphicsCaptureAccess, Windows, ContentType=WindowsRuntime");
+                    var kindType = Type.GetType("Windows.Graphics.Capture.GraphicsCaptureAccessKind, Windows, ContentType=WindowsRuntime");
+                    if (accessType != null && kindType != null)
+                    {
+                        var borderless = Enum.Parse(kindType, "Borderless");
+                        var method = accessType.GetMethod("RequestAccessAsync", new[] { kindType });
+                        if (method != null)
+                        {
+                            var op = method.Invoke(null, new[] { borderless });
+                            var awaitMethod = typeof(Async).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static);
+                            foreach (var m in awaitMethod)
+                            {
+                                if (m.Name == "Await" && m.IsGenericMethodDefinition && m.GetParameters().Length == 2)
+                                {
+                                    var resultType = op.GetType().GetGenericArguments()[0];
+                                    m.MakeGenericMethod(resultType).Invoke(null, new[] { op, (object)3000 });
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                catch { }
             }
             return dev;
         }
@@ -7703,7 +7728,12 @@ namespace PS5GameLauncher
                     using (var session = pool.CreateCaptureSession(item))
                     {
                         try { session.IsCursorCaptureEnabled = false; } catch { }
-                        try { session.IsBorderRequired = false; } catch { }
+                        try
+                        {
+                            var prop = session.GetType().GetProperty("IsBorderRequired");
+                            if (prop != null) prop.SetValue(session, false, null);
+                        }
+                        catch { }
                         session.StartCapture();
                         Windows.Graphics.Capture.Direct3D11CaptureFrame frame;
                         var until = Pad.NowMs() + 700;

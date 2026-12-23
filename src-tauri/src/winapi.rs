@@ -116,6 +116,10 @@ pub fn known_folder(id: &windows::core::GUID) -> Option<String> {
     }
 }
 unsafe fn bitmap_bits(dc: windows::Win32::Graphics::Gdi::HDC, bmp: windows::Win32::Graphics::Gdi::HBITMAP, w: i32, h: i32) -> Option<Vec<u8>> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let bytes = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
     let mut bmi = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -128,7 +132,7 @@ unsafe fn bitmap_bits(dc: windows::Win32::Graphics::Gdi::HDC, bmp: windows::Win3
         },
         ..Default::default()
     };
-    let mut buf = vec![0u8; (w * h * 4) as usize];
+    let mut buf = vec![0u8; bytes];
     let lines = GetDIBits(dc, bmp, 0, h as u32, Some(buf.as_mut_ptr() as *mut c_void), &mut bmi, DIB_RGB_COLORS);
     (lines == h).then_some(buf)
 }
@@ -204,8 +208,9 @@ pub fn capture_monitor_png((x, y, w, h): (i32, i32, i32, i32)) -> Result<Vec<u8>
         }
         let old = SelectObject(mem_dc, HGDIOBJ(bmp.0));
         let blt = BitBlt(mem_dc, 0, 0, w, h, Some(screen_dc), x, y, SRCCOPY | CAPTUREBLT);
-        let bgra = if blt.is_ok() { bitmap_bits(mem_dc, bmp, w, h) } else { None };
+        // GetDIBits requires the bitmap not to be selected into a DC.
         SelectObject(mem_dc, old);
+        let bgra = if blt.is_ok() { bitmap_bits(mem_dc, bmp, w, h) } else { None };
         let _ = DeleteObject(HGDIOBJ(bmp.0));
         let _ = DeleteDC(mem_dc);
         ReleaseDC(None, screen_dc);

@@ -58,7 +58,7 @@ export function openCaptureBar({ capture, navigate, onClosed }) {
   );
 
   const ready = () => st.status === 'ready';
-  const shotReady = () => ready() || st.nativeScreenshot !== false;
+  const shotReady = () => ready() || st.nativeScreenshot === true;
   const labels = () => ({
     thumb: latest ? t('Media Gallery') : t('No captures yet'),
     clip: t('Save Recent Gameplay'),

@@ -45,6 +45,10 @@ const GENERIC_WRITE: u32 = 0x4000_0000;
 const FILE_SHARE_READ: u32 = 0x0000_0001;
 const FILE_SHARE_WRITE: u32 = 0x0000_0002;
 const OPEN_EXISTING: u32 = 3;
+const FILE_FLAG_OVERLAPPED: u32 = 0x4000_0000;
+const ERROR_IO_PENDING: u32 = 997;
+const WAIT_OBJECT_0: u32 = 0;
+const BT_WRITE_TIMEOUT_MS: u32 = 250;
 const HIDP_STATUS_SUCCESS: i32 = 0x0011_0000;
 
 const USB_SUBGROUP_GUID: &str = "2a737441-1930-4402-8d77-b2bebba308a3";
@@ -114,6 +118,15 @@ struct XInputState {
 
 type XInputGetStateFn = unsafe extern "system" fn(u32, *mut XInputState) -> u32;
 
+#[repr(C)]
+struct Overlapped {
+    internal: usize,
+    internal_high: usize,
+    offset: u32,
+    offset_high: u32,
+    h_event: *mut c_void,
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     fn SetThreadExecutionState(es_flags: u32) -> u32;
@@ -126,6 +139,12 @@ extern "system" {
         flags_and_attributes: u32,
         template_file: *mut c_void,
     ) -> *mut c_void;
+    fn CreateEventW(
+        security_attributes: *const c_void,
+        manual_reset: i32,
+        initial_state: i32,
+        name: *const u16,
+    ) -> isize;
     fn WriteFile(
         file: *mut c_void,
         buffer: *const u8,
@@ -133,6 +152,15 @@ extern "system" {
         bytes_written: *mut u32,
         overlapped: *mut c_void,
     ) -> i32;
+    fn GetOverlappedResult(
+        file: *mut c_void,
+        overlapped: *mut Overlapped,
+        bytes_transferred: *mut u32,
+        wait: i32,
+    ) -> i32;
+    fn CancelIoEx(file: *mut c_void, overlapped: *mut Overlapped) -> i32;
+    fn WaitForSingleObject(handle: isize, milliseconds: u32) -> u32;
+    fn GetLastError() -> u32;
     fn CloseHandle(handle: *mut c_void) -> i32;
     fn LoadLibraryW(lib_file_name: *const u16) -> *mut c_void;
     fn GetProcAddress(module: *mut c_void, proc_name: *const u8) -> *mut c_void;
@@ -376,6 +404,44 @@ fn enumerate_bt_ps_pads() -> Vec<(String, PsBtKind)> {
     pads
 }
 
+unsafe fn write_report_timeout(handle: *mut c_void, buf: &[u8], timeout_ms: u32) -> bool {
+    let event = CreateEventW(ptr::null(), 1, 0, ptr::null());
+    if event == 0 {
+        return false;
+    }
+    let mut ov = Overlapped {
+        internal: 0,
+        internal_high: 0,
+        offset: 0,
+        offset_high: 0,
+        h_event: event as *mut c_void,
+    };
+    let mut written = 0u32;
+    let ok = WriteFile(
+        handle,
+        buf.as_ptr(),
+        buf.len() as u32,
+        &mut written,
+        &mut ov as *mut Overlapped as *mut c_void,
+    );
+    let success = if ok != 0 {
+        true
+    } else if GetLastError() == ERROR_IO_PENDING {
+        match WaitForSingleObject(event, timeout_ms) {
+            WAIT_OBJECT_0 => GetOverlappedResult(handle, &mut ov, &mut written, 0) != 0,
+            _ => {
+                let _ = CancelIoEx(handle, &mut ov);
+                let _ = GetOverlappedResult(handle, &mut ov, &mut written, 1);
+                false
+            }
+        }
+    } else {
+        false
+    };
+    CloseHandle(event as *mut c_void);
+    success
+}
+
 fn send_bt_ps_keepalive(path: &str, kind: PsBtKind) -> bool {
     let wide = to_wide_null(path);
     let invalid = -1isize as *mut c_void;
@@ -386,7 +452,7 @@ fn send_bt_ps_keepalive(path: &str, kind: PsBtKind) -> bool {
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             ptr::null_mut(),
             OPEN_EXISTING,
-            0,
+            FILE_FLAG_OVERLAPPED,
             ptr::null_mut(),
         );
         if handle.is_null() || handle == invalid {
@@ -423,14 +489,7 @@ fn send_bt_ps_keepalive(path: &str, kind: PsBtKind) -> bool {
                 PsBtKind::DualShock4 => build_ds4_bt_keepalive(output_len),
                 PsBtKind::DualSense => build_dualsense_bt_keepalive(output_len),
             };
-            let mut written = 0u32;
-            WriteFile(
-                handle,
-                report.as_ptr(),
-                report.len() as u32,
-                &mut written,
-                ptr::null_mut(),
-            ) != 0
+            write_report_timeout(handle, &report, BT_WRITE_TIMEOUT_MS)
         } else {
             false
         };
@@ -570,9 +629,9 @@ fn worker_loop(w: Arc<Worker>) {
 pub fn start(app: &AppHandle) {
     let w = worker();
     let enabled = setting(app, "keepControllerAwake") != false;
+    let mut st = w.state.lock().unwrap();
     w.enabled.store(enabled, Ordering::SeqCst);
     w.stop.store(false, Ordering::SeqCst);
-    let mut st = w.state.lock().unwrap();
     st.app = Some(app.clone());
     if st.handle.is_none() {
         let w_clone = Arc::clone(w);
@@ -588,6 +647,7 @@ pub fn start(app: &AppHandle) {
 pub fn apply(app: &AppHandle) {
     let w = worker();
     let enabled = setting(app, "keepControllerAwake") != false;
+    let _st = w.state.lock().unwrap();
     w.enabled.store(enabled, Ordering::SeqCst);
     w.wake.notify_all();
 }
@@ -596,9 +656,12 @@ pub fn stop() {
     let Some(w) = WORKER.get() else {
         return;
     };
-    w.stop.store(true, Ordering::SeqCst);
-    w.wake.notify_all();
-    let handle = w.state.lock().unwrap().handle.take();
+    let handle = {
+        let mut st = w.state.lock().unwrap();
+        w.stop.store(true, Ordering::SeqCst);
+        w.wake.notify_all();
+        st.handle.take()
+    };
     if let Some(h) = handle {
         let _ = h.join();
     }

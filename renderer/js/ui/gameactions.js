@@ -586,15 +586,15 @@ async function gameOptionsMenu(game, anchor, { extra = [] } = {}) {
   const dl = downloadFor(game);
   if (!isInstalled(game)) return notInstalledOptions(game, anchor, dl);
   const dlRouter = { open: (name, params) => emit('open-downloads', name === 'downloads' ? params : {}) };
-  const dlItems = dl && ACTIVE.has(dl.status) ? [...downloadActionItems(dl, { router: dlRouter, includeViewDownloads: true }), { section: true }] : [];
+  const dlItems = dl && (ACTIVE.has(dl.status) || dl.status === 'error') ? [...downloadActionItems(dl, { router: dlRouter, includeViewDownloads: true }), { section: true }] : [];
   // As the PS5's: Close Game first while it runs; active download controls next; no Play (the tile's own button).
   const items = [
     ...extra,
     running ? { label: 'Close Game', icon: 'close', danger: true, run: () => closeRunningGame(findGame(id) || game) } : null,
     ...dlItems,
-    // A Steam update waiting (or one that stopped): start it from here too.
-    dl && (dl.status === 'available' || dl.status === 'error')
-      ? { label: dl.status === 'error' ? 'Try Again' : 'Update', icon: 'download', run: () => startUpdate(findGame(id) || game) }
+    // A Steam update waiting: start it from here too.
+    dl && dl.status === 'available'
+      ? { label: 'Update', icon: 'download', run: () => startUpdate(findGame(id) || game) }
       : null,
     {
       label: game.favorite ? 'Remove from Favorites' : 'Add to Favorites',

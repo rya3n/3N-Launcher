@@ -1781,7 +1781,6 @@ export default {
   "Stream your PC games from the cloud in full screen. Uses the native app if installed, or opens in app mode.": "Jogue sua biblioteca de PC na nuvem em tela cheia. Usa o app nativo se instalado ou abre em modo aplicativo.",
   "Open in Full Screen": "Abrir em tela cheia",
   "Open in Browser": "Abrir no navegador",
-  "Couldn’t open {name}": "Não foi possível abrir {name}",
   "Return to App": "Voltar ao aplicativo",
   "Close App": "Fechar aplicativo",
   "Running": "Em execução",
@@ -1821,6 +1820,10 @@ export default {
   "That download hasn’t started in Steam yet.": "Esse download ainda não começou na Steam.",
   "Couldn't pause": "Não foi possível pausar",
   "Couldn't cancel": "Não foi possível cancelar",
+  "Steam was not found.": "Steam não encontrada.",
+  "That download can't be changed here.": "Esse download não pode ser alterado aqui.",
+  "Unsupported download action.": "Ação de download não suportada.",
+  "Unavailable": "Indisponível",
   // Trophy labels
   "Last earned": "Última obtida",
   "Next trophy": "Próximo troféu",
@@ -1862,7 +1865,6 @@ export default {
   "Open Downloads": "Abrir Downloads",
   "No downloads in progress.": "Nenhum download em andamento.",
   "Enable Captures (OBS) in Settings to save clips and record video.": "Ative as Capturas (OBS) em Configurações para salvar clipes e gravar vídeos.",
-  "Return to Game": "Voltar ao jogo",
   // Release notes v2.2.0
   "PS5 Control Center & Native Captures": "Central de Controle PS5 e capturas nativas",
   "In-game Control Center with Switcher, Downloads, Trophies card, frosted panels, native screenshots without OBS, and Steam PS-button shield.": "Central de Controle in-game com Alternador, Downloads, card de Troféus, vidro fosco, capturas de tela nativas sem OBS e bloqueio de popup da Steam no botão PS.",

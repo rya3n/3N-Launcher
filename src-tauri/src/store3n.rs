@@ -1100,6 +1100,14 @@ fn retry_base_dir(map: &HashMap<String, ActiveDownload>, slug: &str) -> Result<S
     Ok(cur.base_dir.clone())
 }
 
+fn is_current_attempt(map: &HashMap<String, ActiveDownload>, slug: &str, cancel: &Arc<AtomicBool>) -> bool {
+    map.get(slug).is_some_and(|d| Arc::ptr_eq(&d.cancel, cancel))
+}
+
+fn should_cleanup_cancelled(map: &HashMap<String, ActiveDownload>, slug: &str) -> bool {
+    !map.contains_key(slug)
+}
+
 pub async fn control(app: &AppHandle, slug: &str, action: &str) -> Result<(), String> {
     let clean = slug.trim().trim_start_matches("store3n:");
     match action {
@@ -1211,17 +1219,28 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
         };
         let res = run_download(&app_bg, entry, &install_dir, &default_exe_path, &part_path, &cancel).await;
         if cancel.load(Ordering::SeqCst) {
-            let _ = tokio::fs::remove_file(&part_path).await;
-            let _ = tokio::fs::remove_dir(&install_dir).await;
+            if should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
+                let _ = tokio::fs::remove_file(&part_path).await;
+                let _ = tokio::fs::remove_dir(&install_dir).await;
+            }
             return;
         }
         match res {
             Ok(()) => {
-                if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
-                    d.status = "installing".into();
-                    d.phase = "installing".into();
-                    d.speed = 0.0;
-                    d.eta = 0.0;
+                let current = {
+                    let mut map = DOWNLOADS.lock().unwrap();
+                    if let Some(d) = map.get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, &cancel)) {
+                        d.status = "installing".into();
+                        d.phase = "installing".into();
+                        d.speed = 0.0;
+                        d.eta = 0.0;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !current {
+                    return;
                 }
                 emit_downloads(&app_bg);
                 let final_exe = if entry.is_zip {
@@ -1232,16 +1251,32 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
                         .await
                         .map_err(|e| format!("Extraction failed: {e}"))
                         .and_then(|r| r);
+                    if cancel.load(Ordering::SeqCst) {
+                        if should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
+                            let _ = tokio::fs::remove_file(&part_path).await;
+                            let _ = tokio::fs::remove_dir_all(&install_dir).await;
+                        }
+                        return;
+                    }
                     let _ = tokio::fs::remove_file(&part_path).await;
                     match extracted {
                         Ok(p) => p,
                         Err(err) => {
-                            if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
-                                d.status = "error".into();
-                                d.phase = String::new();
-                                d.speed = 0.0;
-                                d.eta = 0.0;
-                                d.error = Some(err.clone());
+                            let updated = {
+                                let mut map = DOWNLOADS.lock().unwrap();
+                                if let Some(d) = map.get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, &cancel)) {
+                                    d.status = "error".into();
+                                    d.phase = String::new();
+                                    d.speed = 0.0;
+                                    d.eta = 0.0;
+                                    d.error = Some(err.clone());
+                                    true
+                                } else {
+                                    false
+                                }
+                            };
+                            if !updated {
+                                return;
                             }
                             emit_downloads(&app_bg);
                             send(
@@ -1262,8 +1297,25 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
                 } else {
                     default_exe_path
                 };
+                if cancel.load(Ordering::SeqCst) {
+                    if should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
+                        let _ = tokio::fs::remove_dir_all(&install_dir).await;
+                    }
+                    return;
+                }
                 let _ = register_and_cache_art(&app_bg, entry, &final_exe, &install_dir).await;
-                DOWNLOADS.lock().unwrap().remove(entry.slug);
+                let removed = {
+                    let mut map = DOWNLOADS.lock().unwrap();
+                    if is_current_attempt(&map, entry.slug, &cancel) {
+                        map.remove(entry.slug);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !removed {
+                    return;
+                }
                 emit_downloads(&app_bg);
                 send(
                     &app_bg,
@@ -1279,13 +1331,24 @@ pub async fn install(app: &AppHandle, slug: &str, base_dir: &str) -> Result<Valu
                 );
             }
             Err(err) => {
-                let _ = tokio::fs::remove_file(&part_path).await;
-                if let Some(d) = DOWNLOADS.lock().unwrap().get_mut(entry.slug) {
-                    d.status = "error".into();
-                    d.phase = String::new();
-                    d.speed = 0.0;
-                    d.eta = 0.0;
-                    d.error = Some(err.clone());
+                if !cancel.load(Ordering::SeqCst) || should_cleanup_cancelled(&DOWNLOADS.lock().unwrap(), entry.slug) {
+                    let _ = tokio::fs::remove_file(&part_path).await;
+                }
+                let updated = {
+                    let mut map = DOWNLOADS.lock().unwrap();
+                    if let Some(d) = map.get_mut(entry.slug).filter(|d| Arc::ptr_eq(&d.cancel, &cancel)) {
+                        d.status = "error".into();
+                        d.phase = String::new();
+                        d.speed = 0.0;
+                        d.eta = 0.0;
+                        d.error = Some(err.clone());
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if !updated {
+                    return;
                 }
                 emit_downloads(&app_bg);
                 send(

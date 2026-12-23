@@ -88,10 +88,16 @@ fn pid_alive(pid: u32) -> bool {
 }
 
 fn find_native_gfn_pid(exclude_pid: u32) -> Option<u32> {
-    winapi::processes()
+    let candidates: Vec<u32> = winapi::processes()
         .into_iter()
-        .find(|(p, _, n)| *p != 0 && *p != exclude_pid && n.eq_ignore_ascii_case("GeForceNOW.exe"))
+        .filter(|(p, _, n)| *p != 0 && *p != exclude_pid && n.eq_ignore_ascii_case("GeForceNOW.exe"))
         .map(|(p, _, _)| p)
+        .collect();
+    candidates
+        .iter()
+        .copied()
+        .find(|&p| winapi::pid_main_window(p).is_some())
+        .or_else(|| candidates.first().copied())
 }
 
 fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, via: &str) {
@@ -130,16 +136,26 @@ fn track_child(app: &AppHandle, spec: &'static CloudService, mut child: Child, v
                 }
                 if let Some(np) = handed_off {
                     tracked_pid = np;
-                    let mut guard = RUNNING.lock().unwrap();
-                    if let Some(e) = guard.get_mut(&id) {
-                        if e.pid == initial_pid {
-                            e.pid = np;
+                    let updated = {
+                        let mut guard = RUNNING.lock().unwrap();
+                        if let Some(e) = guard.get_mut(&id) {
+                            if e.pid == initial_pid {
+                                e.pid = np;
+                                true
+                            } else {
+                                false
+                            }
+                        } else {
+                            false
                         }
+                    };
+                    if updated {
+                        emit_running(&app);
                     }
-                    drop(guard);
                     loop {
                         std::thread::sleep(Duration::from_millis(400));
-                        if find_native_gfn_pid(0).is_none() {
+                        let still_tracked = RUNNING.lock().unwrap().get(&id).is_some_and(|e| e.pid == tracked_pid);
+                        if !still_tracked || find_native_gfn_pid(0).is_none() {
                             break;
                         }
                     }

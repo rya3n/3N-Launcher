@@ -951,7 +951,10 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         "steamfriends:get" => Ok(steamfriends::get(&app, &arg(&args, 0)).await),
         "steamfriends:setKey" => steamfriends::set_key(&app, &arg(&args, 0)).await,
         "steamfriends:forget" => Ok(steamfriends::forget(&app)),
-        "steamfriends:open" => steamfriends::open(&app, &arg_str(&args, 0), &arg(&args, 1)).await,
+        "steamfriends:open" => {
+            games::allow_steam_window(&app, 6000);
+            steamfriends::open(&app, &arg_str(&args, 0), &arg(&args, 1)).await
+        }
         "achievements:get" => crate::achievements::get(&app, &arg_str(&args, 0), &arg(&args, 1)).await,
         "ra:state" => Ok(crate::emu_achievements::ra_state(&app)),
         "ra:set" => crate::emu_achievements::ra_set(&app, &arg(&args, 0)),
@@ -1051,6 +1054,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             if truthy(&lib) {
                 steamdownloads::install_to(&app, &appid, &crate::util::js_str(&lib), &name, g["id"].clone()).await
             } else {
+                games::allow_steam_window(&app, 6000);
                 steamdownloads::install(&app, &appid, &name, g["id"].clone()).await
             }
         }
@@ -1092,6 +1096,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             Err("That download can't be changed here.".into())
         }
         "downloads:openSteam" => {
+            games::allow_steam_window(&app, 6000);
             winapi::open_external("steam://open/downloads");
             Ok(Value::Null)
         }
@@ -1175,6 +1180,9 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             });
             let url = s_or_empty(&arg(&args, 0));
             if url == "ms-settings:nightlight" || ALLOWED.is_match(&url) {
+                if url.to_ascii_lowercase().starts_with("steam://") {
+                    games::allow_steam_window(&app, 6000);
+                }
                 winapi::open_external(&url);
             }
             Ok(Value::Null)

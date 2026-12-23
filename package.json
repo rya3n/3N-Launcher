@@ -21,7 +21,7 @@
   "build": {
     "appId": "com.ps5gamelauncher.app",
     "productName": "PS5 Game Launcher",
-    "copyright": "Copyright Â© 2026 Aris",
+    "copyright": "Copyright © 2026 Aris",
     "directories": {
       "output": "dist"
     },

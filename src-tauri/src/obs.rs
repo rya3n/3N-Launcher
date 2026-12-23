@@ -1545,9 +1545,13 @@ fn unique_capture_name(d: &Path, stem: &str, ext: &str) -> String {
 }
 
 async fn native_screenshot(app: &AppHandle, game: &Value, target_hwnd: Option<isize>) -> Result<Value, String> {
-    // Wait for the overlay / capture bar to finish closing so it never appears in the screenshot.
-    for _ in 0..30 {
-        if !crate::overlay::visible(app) {
+    // Wait for the overlay / capture bar window to finish hiding (including exclusive
+    // fullscreen return, which keeps the overlay backdrop up while the game restores).
+    let ov_hwnd = crate::overlay::hwnd(app);
+    for _ in 0..140 {
+        let ov_hidden = !crate::overlay::visible(app) && (ov_hwnd == 0 || !crate::winapi::is_visible(ov_hwnd));
+        let target_ready = target_hwnd.is_none_or(|h| h == 0 || !crate::winapi::is_iconic(h));
+        if ov_hidden && target_ready {
             break;
         }
         tokio::time::sleep(Duration::from_millis(15)).await;
@@ -1607,6 +1611,7 @@ pub async fn screenshot(app: &AppHandle) -> Result<Value, String> {
     ensure_loaded(app);
     let target_hwnd = crate::overlay::game_window(app)
         .map(|h| h as isize)
+        .or_else(|| crate::overlay::active_session_hwnd(app))
         .or_else(|| {
             let fg = crate::winapi::foreground_hwnd();
             (fg != 0 && fg != crate::overlay::hwnd(app) && fg != crate::games::main_hwnd(app)).then_some(fg)

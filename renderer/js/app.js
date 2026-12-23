@@ -53,6 +53,12 @@ export const router = {
     return this.views[this.stack[this.stack.length - 1]] || null;
   },
   open(name, params = {}) {
+    if (name === 'trophies') {
+      const g = params && params.id ? findGame(params.id) : null;
+      if (g) openAchievements(g);
+      return;
+    }
+    if (!views[name]) return;
     const prev = this.current;
     if (prev && prev.name === name) {
       prev.show(params, 'same');

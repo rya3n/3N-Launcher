@@ -67,11 +67,17 @@ const onOff = (key, label, desc) => ({ type: 'toggle', key, label, desc });
 let btPower = null;
 let btPowerBusy = false;
 async function loadBtPower() {
-  if (!api.btPowerStatus) return;
-  try {
-    btPower = (await api.btPowerStatus()) || null;
+  if (!api.btPowerStatus) {
+    btPower = { unavailable: true };
     emit('bt-power');
-  } catch {}
+    return;
+  }
+  try {
+    btPower = (await api.btPowerStatus()) || { unavailable: true };
+  } catch {
+    btPower = { unavailable: true };
+  }
+  emit('bt-power');
 }
 async function optimizeBtPower() {
   if (btPowerBusy || !api.btOptimizePower) return;
@@ -1411,11 +1417,13 @@ export function buildSchema(router) {
                   ? 'Optimizing…'
                   : btPower === null
                     ? 'Checking…'
-                    : btPower.optimized
-                      ? 'Optimized'
-                      : 'Power saving active',
+                    : btPower.unavailable
+                      ? 'Unavailable'
+                      : btPower.optimized
+                        ? 'Optimized'
+                        : 'Power saving active',
                 valueClass: btPower && btPower.optimized && !btPowerBusy ? 'ok' : '',
-                disabled: btPowerBusy,
+                disabled: btPowerBusy || !!(btPower && btPower.unavailable),
                 desc: 'Disables USB Selective Suspend and Windows power saving on Bluetooth adapters, HID controllers and USB Root Hubs (requires administrator permission).',
                 run: () => optimizeBtPower(),
               },

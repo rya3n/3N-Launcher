@@ -145,8 +145,8 @@ async function main() {
           navigate: (nav) => api.overlayNavigate(nav),
           onClosed: () => {
             capture = null;
-            // Hide promptly after the closing animation so native screenshots never catch the bar.
-            captureTimer = setTimeout(() => !quick.ctl && !capture && api.overlayClosed(), 40);
+            // Let the slide-down closing animation finish before hiding the overlay window.
+            captureTimer = setTimeout(() => !quick.ctl && !capture && api.overlayClosed(), 280);
           },
         });
       }

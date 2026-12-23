@@ -41,6 +41,7 @@ pub struct GamesState {
     main_focused: AtomicBool,
     /// Last timestamp (ms) when the launcher window had or lost foreground focus.
     last_main_focus_at: AtomicI64,
+    allow_steam_until: AtomicI64,
     last_playtime_refresh: AtomicI64,
     quitting: AtomicBool,
     /// The page was told the window is out of sight (update_occlusion), and
@@ -194,10 +195,23 @@ pub fn recheck_focus() {
     pass_win_event(winapi::WinEvent::Foreground, 0);
 }
 
-/// True when the launcher window should remain topmost for a launch/download cover.
+/// True when the launcher window should remain topmost for a launch/download cover
+/// or the brief anti-flash Steam guard.
 pub fn keep_main_topmost(app: &AppHandle) -> bool {
     let g = &launcher(app).games;
-    g.cover_on.load(Ordering::SeqCst) || g.dl_cover.load(Ordering::SeqCst)
+    g.cover_on.load(Ordering::SeqCst)
+        || g.dl_cover.load(Ordering::SeqCst)
+        || controller::steam_topmost_active(app)
+}
+
+/// Temporarily allow intentional Steam windows opened by the user from the launcher
+/// (e.g. Downloads, Friends, Install dialog, steam:// links).
+pub fn allow_steam_window(app: &AppHandle, duration_ms: i64) {
+    let until = now_ms() + duration_ms;
+    launcher(app)
+        .games
+        .allow_steam_until
+        .fetch_max(until, Ordering::SeqCst);
 }
 
 /// True while a game launch cover, watcher, or window handoff is active.
@@ -212,6 +226,8 @@ pub fn launch_in_progress(app: &AppHandle) -> bool {
 fn should_suppress_steam_event(
     guard_active: bool,
     overlay_visible: bool,
+    manage_steam: bool,
+    allow_steam_active: bool,
     was_main_focused: bool,
     recent_main_focus: bool,
     has_session: bool,
@@ -222,7 +238,9 @@ fn should_suppress_steam_event(
     if guard_active || overlay_visible {
         return true;
     }
-    !launch_in_progress
+    manage_steam
+        && !allow_steam_active
+        && !launch_in_progress
         && is_large_window
         && idle_ms >= 600
         && (was_main_focused || recent_main_focus || has_session)
@@ -236,13 +254,26 @@ fn on_win_event(kind: winapi::WinEvent, hwnd: isize) {
     {
         let guard_active = controller::steam_guard_active(app);
         let ov_vis = overlay::visible(app);
+        let manage_steam = setting(app, "manageSteam") != false;
+        let allow_steam_active = now_ms() < launcher(app).games.allow_steam_until.load(Ordering::SeqCst);
         let was_main = launcher(app).games.main_focused.load(Ordering::SeqCst);
         let recent = recently_focused_main(app, 600);
         let has_sess = !launcher(app).monitor.is_empty() || crate::cloudgaming::any_running();
         let launching = launch_in_progress(app);
         let idle = winapi::last_input_idle_ms();
         let large = winapi::window_rect(hwnd).is_some_and(|(_, _, w, ht)| w >= 650 && ht >= 420);
-        if should_suppress_steam_event(guard_active, ov_vis, was_main, recent, has_sess, launching, idle, large) {
+        if should_suppress_steam_event(
+            guard_active,
+            ov_vis,
+            manage_steam,
+            allow_steam_active,
+            was_main,
+            recent,
+            has_sess,
+            launching,
+            idle,
+            large,
+        ) {
             winapi::minimize_steam_window(hwnd);
             if ov_vis {
                 winapi::move_top(overlay::hwnd(app));
@@ -658,7 +689,7 @@ pub async fn show_launcher(app: &AppHandle, nav: Option<Value>) {
         winapi::restore_and_show(h);
         let _ = l.system.focus_window(h).await;
         let _ = win.set_focus();
-        let keep_top = l.games.cover_on.load(Ordering::SeqCst) || l.games.dl_cover.load(Ordering::SeqCst);
+        let keep_top = keep_main_topmost(app);
         if !keep_top {
             winapi::set_topmost(h, false);
         }
@@ -1171,7 +1202,11 @@ fn handoff_and_minimize(app: AppHandle, id: String, game_hwnd: isize, dirs: Vec<
                     || (target_was_fs && stable_since != 0 && now - stable_since >= 1200)
                     || (now - start >= 3200 && target_ok)
                     || (now - start >= 5000 && !main_focused(&app));
-                if ready && !main_focused(&app) && !overlay::visible(&app) {
+                let still_active = {
+                    let l = launcher(&app);
+                    l.games.launch_watch.load(Ordering::SeqCst) == post_token && l.monitor.get(&id).is_some()
+                };
+                if ready && still_active && !main_focused(&app) && !overlay::visible(&app) {
                     if let Some(win) = main_window(&app) {
                         launch_trace(&app, false, &format!("handoff +{}ms -> win.minimize() target={target} excl={excl_fs} target_was_fs={target_was_fs}", now - start));
                         let _ = win.minimize();
@@ -1538,11 +1573,13 @@ mod tests {
 
     #[test]
     fn steam_win_event_suppression_blocks_controller_popups_but_allows_manual_switch() {
-        assert!(should_suppress_steam_event(true, false, false, false, false, true, 0, false));
-        assert!(should_suppress_steam_event(false, true, false, false, false, true, 0, false));
-        assert!(should_suppress_steam_event(false, false, true, false, false, false, 800, true));
-        assert!(!should_suppress_steam_event(false, false, true, true, true, false, 100, true));
-        assert!(!should_suppress_steam_event(false, false, true, true, true, true, 1000, true));
-        assert!(!should_suppress_steam_event(false, false, true, true, true, false, 1000, false));
+        assert!(should_suppress_steam_event(true, false, false, true, false, false, false, true, 0, false));
+        assert!(should_suppress_steam_event(false, true, false, true, false, false, false, true, 0, false));
+        assert!(should_suppress_steam_event(false, false, true, false, true, false, false, false, 800, true));
+        assert!(!should_suppress_steam_event(false, false, true, true, true, false, false, false, 800, true));
+        assert!(!should_suppress_steam_event(false, false, false, false, true, false, false, false, 800, true));
+        assert!(!should_suppress_steam_event(false, false, true, false, true, true, true, false, 100, true));
+        assert!(!should_suppress_steam_event(false, false, true, false, true, true, true, true, 1000, true));
+        assert!(!should_suppress_steam_event(false, false, true, false, true, true, true, false, 1000, false));
     }
 }

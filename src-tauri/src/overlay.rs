@@ -279,28 +279,33 @@ pub fn active_session_hwnd(app: &AppHandle) -> Option<isize> {
 }
 
 /// Minimize any Steam desktop / Big Picture popup windows that jumped up on Guide press,
-/// and keep the active game window immediately below topmost windows (never promoting it).
-fn suppress_steam_popups(game_hwnd: Option<isize>, overlay_hwnd: isize) -> bool {
+/// and keep the active game window immediately below topmost windows (never promoting it
+/// or un-minimizing exclusive-fullscreen games).
+fn suppress_steam_popups_with(steam_wins: Vec<isize>, game_hwnd: Option<isize>, overlay_hwnd: isize, allow_raise_game: bool) -> bool {
     let mut suppressed = false;
-    for sh in winapi::steam_client_windows() {
+    for sh in steam_wins {
         if Some(sh) != game_hwnd {
             winapi::minimize_steam_window(sh);
             suppressed = true;
         }
     }
-    if suppressed && overlay_hwnd != 0 {
-        if let Some(gh) = game_hwnd {
-            winapi::place_below_topmost(gh);
-        }
-    } else if overlay_hwnd != 0 {
-        if let Some(gh) = game_hwnd {
-            let fg = winapi::foreground_hwnd();
-            if fg != 0 && fg != overlay_hwnd && fg != gh && winapi::covers(fg, gh) {
+    if allow_raise_game && overlay_hwnd != 0 {
+        if let Some(gh) = game_hwnd.filter(|&h| !winapi::is_iconic(h)) {
+            if suppressed {
                 winapi::place_below_topmost(gh);
+            } else {
+                let fg = winapi::foreground_hwnd();
+                if fg != 0 && fg != overlay_hwnd && fg != gh && winapi::covers(fg, gh) {
+                    winapi::place_below_topmost(gh);
+                }
             }
         }
     }
     suppressed
+}
+
+fn suppress_steam_popups(game_hwnd: Option<isize>, overlay_hwnd: isize, allow_raise_game: bool) -> bool {
+    suppress_steam_popups_with(winapi::steam_client_windows(), game_hwnd, overlay_hwnd, allow_raise_game)
 }
 
 /// Show the quick menu (or the capture menu) over the game, on the game's monitor.
@@ -358,7 +363,7 @@ pub async fn show(app: &AppHandle, info: Value) {
         }
     }
     let session_game = prev.map(|h| h as isize).filter(|h| *h != hwnd && *h != games::main_hwnd(app));
-    if has_session && suppress_steam_popups(session_game, hwnd) {
+    if has_session && suppress_steam_popups(session_game, hwnd, false) {
         tokio::time::sleep(Duration::from_millis(30)).await;
         if !current() {
             return;
@@ -488,7 +493,13 @@ pub async fn show(app: &AppHandle, info: Value) {
             if !visible(&app) || state(&app).focus_gen.load(Ordering::SeqCst) != token {
                 return;
             }
-            let popped = suppress_steam_popups(session_game, hwnd);
+            let steam_wins = tokio::task::spawn_blocking(winapi::steam_client_windows)
+                .await
+                .unwrap_or_default();
+            if !visible(&app) || state(&app).focus_gen.load(Ordering::SeqCst) != token {
+                return;
+            }
+            let popped = suppress_steam_popups_with(steam_wins, session_game, hwnd, !exclusive);
             let fg = l.system.foreground().await;
             if visible(&app) && state(&app).focus_gen.load(Ordering::SeqCst) == token && (popped || fg.is_some_and(|f| f["hwnd"].as_i64() != Some(hwnd as i64))) {
                 l.system.focus_window(hwnd).await;
@@ -733,7 +744,7 @@ pub async fn hide_now(app: &AppHandle, restore_focus: bool) {
                 prev = Some(real_h as i64);
             }
         }
-        suppress_steam_popups(prev.map(|h| h as isize), 0);
+        suppress_steam_popups(prev.map(|h| h as isize), 0, true);
     }
     on_visibility(app, false).await;
     if restore_focus && o.hide_gen.load(Ordering::SeqCst) == gen {

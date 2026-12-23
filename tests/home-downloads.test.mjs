@@ -54,3 +54,30 @@ test('every job needs its own success event in either arrival order', () => {
   assert.equal(b.update([job('1')]), 'busy');
   assert.equal(b.update([]), 'unconfirmed');
 });
+
+test('Steam download pause and cancel require api.downloadsControl', async () => {
+  globalThis.window.api.on ??= () => () => {};
+  globalThis.localStorage ??= { getItem: () => null, setItem: () => {} };
+  globalThis.document.getElementById ??= () => null;
+  globalThis.document.querySelector ??= () => null;
+  globalThis.document.createElement ??= () => ({ classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, addEventListener() {}, append() {}, style: {} });
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.IntersectionObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+  globalThis.MutationObserver ??= class { observe() {} disconnect() {} };
+  globalThis.document.documentElement ??= { addEventListener() {}, dataset: {} };
+  globalThis.document.body ??= { addEventListener() {}, append() {}, classList: { add() {}, remove() {}, toggle() {} } };
+  const dlMod = await import('../renderer/js/ui/downloads.js');
+  const steamDl = { appid: '480', source: 'steam', status: 'downloading' };
+  const xboxDl = { appid: 'xbox:ABC123DEF456', xbox: true, status: 'downloading' };
+  const store3nDl = { appid: 'store3n:dkc', store3n: true, status: 'downloading' };
+
+  delete globalThis.window.api.downloadsControl;
+  assert.equal(dlMod.canPauseDownload(steamDl), false);
+  assert.equal(dlMod.canCancelDownload(steamDl), false);
+  assert.equal(dlMod.canPauseDownload(xboxDl), true);
+  assert.equal(dlMod.canCancelDownload(store3nDl), true);
+
+  globalThis.window.api.downloadsControl = async () => ({});
+  assert.equal(dlMod.canPauseDownload(steamDl), true);
+  assert.equal(dlMod.canCancelDownload(steamDl), true);
+});

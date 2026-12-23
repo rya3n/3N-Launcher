@@ -474,10 +474,34 @@ fn read_ds4_pad(path: &str, is_bluetooth: bool) -> Option<Value> {
         if let Some(n) = read_report_timeout(handle, &mut buf, INITIAL_READ_TIMEOUT_MS) {
             parsed = parse_ds4_input_report(&buf[..n], is_bluetooth);
             // Switch Bluetooth Simple Mode (0x01) -> full report mode (0x11).
+            // Use a dedicated synchronous handle because HidD_GetFeature passes lpOverlapped = NULL.
             if parsed.is_none() && is_bluetooth && n > 0 && buf[0] == 0x01 {
-                let mut feat = vec![0u8; feature_len.max(64)];
-                feat[0] = 0x02;
-                let _ = HidD_GetFeature(handle, feat.as_mut_ptr(), feat.len() as u32);
+                let mut sync_h = CreateFileW(
+                    wide.as_ptr(),
+                    GENERIC_READ,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE,
+                    ptr::null_mut(),
+                    OPEN_EXISTING,
+                    0,
+                    ptr::null_mut(),
+                );
+                if sync_h.is_null() || sync_h == invalid {
+                    sync_h = CreateFileW(
+                        wide.as_ptr(),
+                        0,
+                        FILE_SHARE_READ | FILE_SHARE_WRITE,
+                        ptr::null_mut(),
+                        OPEN_EXISTING,
+                        0,
+                        ptr::null_mut(),
+                    );
+                }
+                if !sync_h.is_null() && sync_h != invalid {
+                    let mut feat = vec![0u8; feature_len.max(64)];
+                    feat[0] = 0x02;
+                    let _ = HidD_GetFeature(sync_h, feat.as_mut_ptr(), feat.len() as u32);
+                    CloseHandle(sync_h);
+                }
                 let mut sent_keepalive = false;
                 for attempt in 0..5 {
                     let Some(m) =
@@ -566,8 +590,8 @@ fn worker_loop(w: Arc<Worker>) {
 
 pub fn start(app: &AppHandle) {
     let w = worker();
-    w.stop.store(false, Ordering::SeqCst);
     let mut st = w.state.lock().unwrap();
+    w.stop.store(false, Ordering::SeqCst);
     st.app = Some(app.clone());
     if st.handle.is_none() {
         let w_clone = Arc::clone(w);
@@ -591,9 +615,12 @@ pub fn stop() {
     let Some(w) = WORKER.get() else {
         return;
     };
-    w.stop.store(true, Ordering::SeqCst);
-    w.wake.notify_all();
-    let handle = w.state.lock().unwrap().handle.take();
+    let handle = {
+        let mut st = w.state.lock().unwrap();
+        w.stop.store(true, Ordering::SeqCst);
+        w.wake.notify_all();
+        st.handle.take()
+    };
     if let Some(h) = handle {
         let _ = h.join();
     }
