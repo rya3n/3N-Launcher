@@ -275,7 +275,7 @@ export class QuickMenu {
     on('youtube', (open) => {
       if (!this.ctl || this.overlay) return;
       if (!open && this.panelIs('youtube')) this.closePanel();
-      if (!this.panel && !this.customizing) this.renderBar();
+      if (!this.panel && !this.customizing) this.refreshBar();
     });
     on('spotify', () => {
       if (!this.ctl) return;
