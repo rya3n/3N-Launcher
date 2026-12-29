@@ -216,6 +216,9 @@ export function lightBackground(getColors = () => null) {
       running = false;
       cancel();
     },
+    redraw() {
+      if (!running && el.isConnected) draw(0);
+    },
     destroy() {
       this.stop();
       document.removeEventListener('visibilitychange', onVis);

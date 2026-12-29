@@ -64,6 +64,7 @@ let palette = null;
 export function particleColors() { return palette; }
 export function fallbackColors() { return lightTheme === 5 ? THEMES[20] : null; }
 const passes = new Set();
+const cpuLights = new Set();
 
 /** Slot 5 is built only when the custom palette changes. */
 export function setLightTheme(theme, colors = null) {
@@ -80,6 +81,7 @@ export function setLightTheme(theme, colors = null) {
   }
   lightTheme = theme;
   for (const p of passes) p.setEntry(lightEntry(theme, p.mode));
+  for (const l of cpuLights) l.redraw();
 }
 
 /** The theme the lights follow now (0 the PS5, 1-4 legacy, 5 custom). */
@@ -398,7 +400,16 @@ export class Ps5LightPass {
 
 /** Settings' background: the PS5's light, or without WebGL2 the one worked out on the CPU. */
 export function settingsLight() {
-  return ps5LightBackground() || lightBackground(fallbackColors);
+  const gpu = ps5LightBackground();
+  if (gpu) return gpu;
+  const cpu = lightBackground(fallbackColors);
+  const destroy = cpu.destroy.bind(cpu);
+  cpuLights.add(cpu);
+  cpu.destroy = () => {
+    cpuLights.delete(cpu);
+    destroy();
+  };
+  return cpu;
 }
 
 /**

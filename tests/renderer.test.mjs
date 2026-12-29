@@ -208,7 +208,7 @@ test('a thousand games only mount nearby buttons and release evicted canvases', 
   const { LibraryView } = await import('../renderer/js/views/library.js');
   const games = Array.from({ length: 1000 }, (_, i) => ({ id: String(i), name: 'Local ' + i }));
   const library = Object.assign(Object.create(LibraryView.prototype), {
-    games, visibleRows: 3, gridIndex: 0, zone: 'grid', tiles: new Map(),
+    games, cols: 5, pitch: 32.1, visibleRows: 3, gridIndex: 0, zone: 'grid', tiles: new Map(),
     grid: { append() {}, style: {}, classList: { contains: () => false } },
   });
   library.scrollToFocus(true);
@@ -243,7 +243,7 @@ test('library navigation handles a short final row, changes in scale and return 
   const library = Object.assign(Object.create(LibraryView.prototype), {
     games: Array.from({ length: 72 }, (_, i) => ({ id: String(i), name: 'Local ' + i })),
     grid: { append() {}, style: {}, classList: { contains: () => false } },
-    visibleRows: 3, gridIndex: 0, zone: 'grid', tiles: new Map(),
+    cols: 5, pitch: 32.1, visibleRows: 3, gridIndex: 0, zone: 'grid', tiles: new Map(),
   });
   library.scrollToFocus(true);
   library.visibleRows = 6;
@@ -258,6 +258,34 @@ test('library navigation handles a short final row, changes in scale and return 
   library.moveGrid(-5);
   assert.equal(library.gridIndex, 66);
   library.dropTiles();
+});
+
+test('library gridLayout fits 5, 8, 12 and auto columns inside usable width at different uiScale values', async () => {
+  stubViews();
+  const { LibraryView } = await import('../renderer/js/views/library.js');
+  const { state } = await import('../renderer/js/state.js');
+  const prevColumns = state.settings.libraryColumns;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
+  try {
+    const library = Object.assign(Object.create(LibraryView.prototype), {
+      gridWrap: { clientWidth: 1920 },
+    });
+    for (const fontSize of [10, 12.5]) {
+      globalThis.getComputedStyle = () => ({ fontSize: `${fontSize}px` });
+      const usable = Math.max(60, 1920 / fontSize - 17.4 - 16.6);
+      for (const setting of [5, 8, 12, 'auto']) {
+        state.settings.libraryColumns = setting;
+        const { cols, tile, pitch } = library.gridLayout();
+        assert.ok(cols >= 5 && cols <= 12, `cols=${cols} out of range for ${setting} @ ${fontSize}px`);
+        assert.ok(tile >= 6, `tile=${tile} too small for ${setting} @ ${fontSize}px`);
+        assert.equal(pitch, tile + 2.5);
+        assert.ok(cols * tile + (cols - 1) * 2.5 <= usable + 0.01, `overflow for ${setting} @ ${fontSize}px`);
+      }
+    }
+  } finally {
+    state.settings.libraryColumns = prevColumns;
+    globalThis.getComputedStyle = prevGetComputedStyle;
+  }
 });
 
 test('an early exit dismisses Starting and allows a retry that resumes an existing game', async (t) => {

@@ -388,6 +388,8 @@ class Welcome {
     this.busy = true;
     const p = it.profile;
     const anchor = this.itemEls[this.sel].querySelector('.ws-av');
+    const verifyLocked = async () =>
+      !hasPasscode(p) || (await promptUnlockPasscode(p, { title: 'Enter your current login passcode.' }));
     await optionsMenu({
       title: p.name,
       anchor,
@@ -396,13 +398,38 @@ class Welcome {
           label: 'Change Name…',
           icon: 'edit',
           run: async () => {
+            if (!(await verifyLocked())) return;
             const name = await textDialog({ title: 'Profile Name', value: p.name, capitalize: true });
             if (name && name.trim()) await updateProfile(p.id, { name: name.trim() });
           },
         },
-        { label: 'Choose Picture…', icon: 'image', run: () => pickProfileImage(p.id) },
-        p.image ? { label: 'Remove Picture', icon: 'close', run: () => (api.removeProfileImage(p.image).catch(() => {}), updateProfile(p.id, { image: null })) } : null,
-        { label: 'Change Color', icon: 'sliders', run: () => updateProfile(p.id, { avatar: ((p.avatar || 0) + 1) % AVATARS.length }) },
+        {
+          label: 'Choose Picture…',
+          icon: 'image',
+          run: async () => {
+            if (!(await verifyLocked())) return;
+            return pickProfileImage(p.id);
+          },
+        },
+        p.image
+          ? {
+              label: 'Remove Picture',
+              icon: 'close',
+              run: async () => {
+                if (!(await verifyLocked())) return;
+                api.removeProfileImage(p.image).catch(() => {});
+                return updateProfile(p.id, { image: null });
+              },
+            }
+          : null,
+        {
+          label: 'Change Color',
+          icon: 'sliders',
+          run: async () => {
+            if (!(await verifyLocked())) return;
+            return updateProfile(p.id, { avatar: ((p.avatar || 0) + 1) % AVATARS.length });
+          },
+        },
         { label: hasPasscode(p) ? 'Login Passcode' : 'Set Login Passcode', icon: 'lock', run: () => manageProfilePasscode(p, anchor) },
         profiles().length > 1
           ? {
@@ -410,6 +437,7 @@ class Welcome {
               icon: 'trash',
               danger: true,
               run: async () => {
+                if (!(await verifyLocked())) return;
                 if (await confirmDialog({ title: t('Delete {name}?', { name: p.name }), message: 'Only the profile is removed. Your games and settings stay.', confirmLabel: 'Delete', danger: true })) {
                   await removeProfile(p.id);
                 }

@@ -69,7 +69,7 @@ function releaseMedia(el) {
 
 /** The screenshots in a tile made by previewHtml, once they near the screen. */
 function fillPreviews(el) {
-  el.querySelectorAll('canvas[data-pic]').forEach((c) => fillPicture(c, c.dataset.pic, { lazy: true }));
+  el.querySelectorAll('canvas[data-pic]').forEach((c) => fillPicture(c, c.dataset.pic, { lazy: true, tile: true }));
   return el;
 }
 

@@ -286,9 +286,12 @@ impl Client {
         for item in saved {
             let profile = name(&item.strProfileName);
             let managed = item.dwFlags & WLAN_PROFILE_GROUP_POLICY != 0;
-            if let Some(row) = rows.iter_mut().find(|r| r["profile"] == profile) {
+            let mut matched = false;
+            for row in rows.iter_mut().filter(|r| r["profile"] == profile) {
                 row["managed"] = json!(managed);
-            } else {
+                matched = true;
+            }
+            if !matched {
                 rows.push(json!({"name":profile,"profile":profile,"saved":true,"available":false,"managed":managed}));
             }
         }

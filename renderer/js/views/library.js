@@ -96,13 +96,13 @@ export class LibraryView {
   gridLayout() {
     const rem = (typeof getComputedStyle === 'function' && parseFloat(getComputedStyle(document.documentElement)?.fontSize)) || 10;
     const wrapPx = (this.gridWrap && this.gridWrap.clientWidth) || (typeof window !== 'undefined' && window.innerWidth) || 1920;
-    const usable = Math.max(158, wrapPx / rem - PAD_LEFT - PAD_RIGHT);
+    const usable = Math.max(60, wrapPx / rem - PAD_LEFT - PAD_RIGHT);
     const setting = state.settings.libraryColumns;
     const manual = typeof setting === 'number' ? setting : Number(setting);
     const cols = Number.isInteger(manual) && manual >= 5 && manual <= 12
       ? manual
       : clamp(Math.floor((usable + GAP + 0.05) / (DEFAULT_TILE + GAP)), DEFAULT_COLS, 12);
-    const tile = Math.min(DEFAULT_TILE, Math.max(12, Math.floor(((usable - (cols - 1) * GAP) / cols) * 100) / 100));
+    const tile = Math.min(DEFAULT_TILE, Math.max(6, Math.floor(((usable - (cols - 1) * GAP) / cols) * 100) / 100));
     return { cols, tile, pitch: tile + GAP };
   }
 
@@ -330,11 +330,13 @@ export class LibraryView {
   }
 
   scrollToFocus(instant = false) {
-    const row = Math.floor(this.gridIndex / this.cols);
+    const cols = this.cols || DEFAULT_COLS;
+    const pitch = this.pitch || (DEFAULT_TILE + GAP);
+    const row = Math.floor(this.gridIndex / cols);
     // Keep focus on the second visible row. Express both scroll and tile
     // positions in rem so a focus change never needs to measure layout.
     const first = Math.max(0, row - 1);
-    const offset = row ? 6 + first * this.pitch : 0;
+    const offset = row ? 6 + first * pitch : 0;
     this.mountRows(first, instant);
     const transform = offset ? `translateY(${-offset}rem)` : '';
     if (!instant && this.grid.style.transform === transform) return;
@@ -350,9 +352,10 @@ export class LibraryView {
   // Keep the visible rows plus a row on either side. The outgoing buttons
   // and canvases stay through the scroll, bounded even under held input.
   mountRows(first, instant) {
-    const start = Math.max(0, first - 1) * this.cols;
-    const end = Math.min(this.games.length, (first + this.visibleRows + 1) * this.cols);
-    const runway = instant ? 0 : 4 * this.cols;
+    const cols = this.cols || DEFAULT_COLS;
+    const start = Math.max(0, first - 1) * cols;
+    const end = Math.min(this.games.length, (first + this.visibleRows + 1) * cols);
+    const runway = instant ? 0 : 4 * cols;
     this.dropTiles(start - runway, end + runway);
     const stagger = this.grid.classList.contains('stagger');
     for (let i = start; i < end; i++) {
@@ -428,17 +431,18 @@ export class LibraryView {
   }
 
   moveGrid(delta, fromWheel = false) {
+    const cols = this.cols || DEFAULT_COLS;
     const n = this.games.length;
     const i = this.gridIndex;
     let ni = i + delta;
-    if (delta === -1 && i % this.cols === 0) {
+    if (delta === -1 && i % cols === 0) {
       if (!fromWheel) this.setZone('filter');
       return;
     }
-    if (Math.abs(delta) === 1 && Math.floor(ni / this.cols) !== Math.floor(i / this.cols)) ni = -1;
-    if (delta > 1 && ni >= n && Math.floor(i / this.cols) < Math.floor((n - 1) / this.cols)) ni = n - 1;
+    if (Math.abs(delta) === 1 && Math.floor(ni / cols) !== Math.floor(i / cols)) ni = -1;
+    if (delta > 1 && ni >= n && Math.floor(i / cols) < Math.floor((n - 1) / cols)) ni = n - 1;
     if (ni < 0 || ni >= n) {
-      if (delta === -this.cols && !fromWheel) {
+      if (delta === -cols && !fromWheel) {
         this.focusActiveTab();
         return;
       }
@@ -562,8 +566,9 @@ export class LibraryView {
       else if (action === 'right') {
         if (this.games.length) {
           // Return to the first cover of the row that is in view.
-          const row = Math.floor(this.gridIndex / this.cols);
-          this.setGridIndex(row * this.cols);
+          const cols = this.cols || DEFAULT_COLS;
+          const row = Math.floor(this.gridIndex / cols);
+          this.setGridIndex(row * cols);
           this.setZone('grid');
         } else sfx.bump();
       } else if (action === 'up') this.focusActiveTab();

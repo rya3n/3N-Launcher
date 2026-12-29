@@ -576,16 +576,19 @@ class GridPage {
     const wrapPx = this.el.clientWidth || window.innerWidth || 1920;
     const gap = 3.2;
     const defaultTile = 23.6;
-    const usable = Math.max(157.6, wrapPx / rem - 34.4);
+    const usable = Math.max(60, wrapPx / rem - 34.4);
     const setting = state.settings.libraryColumns;
     const manual = typeof setting === 'number' ? setting : Number(setting);
     const cols = Number.isInteger(manual) && manual >= 5 && manual <= 12
       ? manual
       : Math.max(6, Math.min(14, Math.floor((usable + gap + 0.05) / (defaultTile + gap))));
-    const tile = Math.min(defaultTile, Math.max(12, Math.floor(((usable - (cols - 1) * gap) / cols) * 100) / 100));
+    const tile = Math.min(defaultTile, Math.max(6, Math.floor(((usable - (cols - 1) * gap) / cols) * 100) / 100));
     this.cols = cols;
     this.grid.style.setProperty('--st-cols', String(cols));
     this.grid.style.setProperty('--st-tile', `${tile}rem`);
+    if (this.els?.length && this.view?.zone === 'page' && this.view?.page === this && this.zone === 'grid') {
+      this.place();
+    }
   }
 
   async reload() {
