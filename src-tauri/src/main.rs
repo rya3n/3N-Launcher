@@ -173,7 +173,7 @@ async fn ipc(app: tauri::AppHandle, webview: tauri::Webview, channel: String, ar
         || channel.starts_with("web:")
         || matches!(
             channel.as_str(),
-            "spotify:setup" | "spotify:connect" | "spotify:disconnect" | "spotify:forget"
+            "spotify:setup" | "spotify:connect" | "spotify:disconnect" | "spotify:forget" | "profile:steamOpen"
         );
     if main_only && (from != "main" || !webview.url().is_ok_and(|url| stay_in_app(&url))) {
         return Err("Only available from launcher settings.".into());

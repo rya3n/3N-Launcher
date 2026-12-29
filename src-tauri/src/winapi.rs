@@ -433,7 +433,7 @@ pub fn focus_process_window(pid: u32) -> bool {
         }
         let mut r = RECT::default();
         let _ = GetWindowRect(h, &mut r);
-        let area = i64::from(r.right - r.left) * i64::from(r.bottom - r.top);
+        let area = i64::from((r.right - r.left).max(0)) * i64::from((r.bottom - r.top).max(0));
         if area > best.area {
             best.area = area;
             best.hwnd = raw;

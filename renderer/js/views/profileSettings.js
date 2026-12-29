@@ -8,6 +8,7 @@ import { t } from '../i18n.js';
 function active() { return profiles().find(p => p.id === activeProfileId()); }
 
 export async function linkSteam(p = active(), anchor) {
+  if (!p) return;
   const list = await api.steamProfileView('list').catch(() => []);
   const rows = Array.isArray(list) ? list : [];
   if (!rows.length && !p.steamId64) {
@@ -15,7 +16,7 @@ export async function linkSteam(p = active(), anchor) {
   }
   const picked = await optionsMenu({title: 'Steam Account', anchor, items: [
     {label:'Use current Steam account',value:'default',checked:!p.steamId64},
-    ...rows.map(a => ({label:a.name, hint:(a.active ? 'In Steam · ' : '') + a.id.slice(-5),value:a.id,checked:p.steamId64 === a.id})),
+    ...rows.map(a => ({label:a.name, hint:(a.active ? t('In Steam · ') : '') + a.id.slice(-5),value:a.id,checked:p.steamId64 === a.id})),
   ]});
   if (picked) await updateProfile(p.id, {steamId64:picked.value === 'default' ? null : picked.value});
 }
@@ -43,8 +44,11 @@ async function sync() {
   try {
     await refreshSteamView('sync');
     await api.scan();
-    pushNotification({title:'Steam Library',body:'Library refreshed.',icon:'steam'});
-  } catch (e) { await infoDialog({title:'Steam Library',message:String(e)}); }
+    pushNotification({title:t('Steam Library'),body:t('Library refreshed.'),icon:'steam'});
+  } catch (e) {
+    const msg = String(e?.message || e).replace(/^Error:\s*/, '');
+    await infoDialog({title:'Steam Library',message:t(msg)});
+  }
 }
 
 export function profileRows(setup = false) {

@@ -355,7 +355,7 @@ pub fn match_shortcut_playtime(game: &Value, shortcuts: &[SteamShortcut]) -> Opt
 
     for sc in shortcuts {
         let sc_exe = sc.exe.to_lowercase();
-        if !sc_exe.is_empty() && game_exes.iter().any(|e| *e == sc_exe) {
+        if !sc_exe.is_empty() && game_exes.contains(&sc_exe) {
             return Some((sc.minutes, sc.last_played));
         }
     }
@@ -1178,11 +1178,11 @@ mod tests {
 
         let mut pt = HashMap::new();
         let u32_id = (-123456789i32 as u32).to_string();
-        pt.insert(u32_id, (245, 1735000500_000));
+        pt.insert(u32_id, (245, 1_735_000_500_000));
         let scs = parse_steam_shortcuts(&b, &pt);
         assert_eq!(scs.len(), 1);
         assert_eq!(scs[0].minutes, 245);
-        assert_eq!(scs[0].last_played, 1735000500_000);
+        assert_eq!(scs[0].last_played, 1_735_000_500_000);
 
         let game = json!({
             "id": "folder-1",
@@ -1191,6 +1191,6 @@ mod tests {
             "exe": "D:\\Games\\Silksong\\silksong.exe",
             "installDir": "D:\\Games\\Silksong",
         });
-        assert_eq!(match_shortcut_playtime(&game, &scs), Some((245, 1735000500_000)));
+        assert_eq!(match_shortcut_playtime(&game, &scs), Some((245, 1_735_000_500_000)));
     }
 }

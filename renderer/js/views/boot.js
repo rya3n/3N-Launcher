@@ -432,7 +432,14 @@ class Welcome {
           },
         },
         { label: hasPasscode(p) ? 'Login Passcode' : 'Set Login Passcode', icon: 'lock', run: () => manageProfilePasscode(p, anchor) },
-        { label: 'Steam Account', icon: 'steam', run: () => import('./profileSettings.js').then((m) => m.linkSteam(p, anchor)) },
+        {
+          label: 'Steam Account',
+          icon: 'steam',
+          run: async () => {
+            if (!(await verifyLocked())) return;
+            return import('./profileSettings.js').then((m) => m.linkSteam(p, anchor));
+          },
+        },
         profiles().length > 1
           ? {
               label: 'Delete User',

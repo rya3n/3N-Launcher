@@ -68,6 +68,22 @@ pub fn supports_game(g: &Value) -> bool {
     !src.is_empty() && src != "steam" && src != "emulator"
 }
 
+fn safe_id(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && !s.contains("..")
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+}
+
+fn https_url(s: &str) -> String {
+    let t = s.trim();
+    if t.len() >= 7 && t[..7].eq_ignore_ascii_case("http://") {
+        format!("https://{}", &t[7..])
+    } else {
+        t.to_string()
+    }
+}
+
 fn crc32_ieee(bytes: &[u8]) -> u32 {
     let mut crc: u32 = 0xFFFF_FFFF;
     for &b in bytes {
@@ -187,12 +203,7 @@ fn read_gog_from_db(db_path: &Path, game_id: &str, gog_id: &str) -> Option<Value
         return None;
     }
     let pick_col = |candidates: &[&'static str]| -> Option<&'static str> {
-        for &c in candidates {
-            if cols.contains(&c.to_lowercase()) {
-                return Some(c);
-            }
-        }
-        None
+        candidates.iter().copied().find(|c| cols.contains(&c.to_lowercase()))
     };
 
     let col_rel = pick_col(&["releaseKey"])?;
@@ -224,8 +235,8 @@ fn read_gog_from_db(db_path: &Path, game_id: &str, gog_id: &str) -> Option<Value
             let name: String = r.get::<_, Option<String>>(1).unwrap_or(None).unwrap_or_default();
             let desc: String = r.get::<_, Option<String>>(2).unwrap_or(None).unwrap_or_default();
             let vis: i64 = r.get::<_, rusqlite::types::Value>(3).map(sql_to_i64).unwrap_or(1);
-            let img_u: Option<String> = r.get::<_, Option<String>>(4).unwrap_or(None).filter(|s| !s.is_empty());
-            let img_l: Option<String> = r.get::<_, Option<String>>(5).unwrap_or(None).filter(|s| !s.is_empty());
+            let img_u: Option<String> = r.get::<_, Option<String>>(4).unwrap_or(None).filter(|s| !s.is_empty()).map(|s| https_url(&s));
+            let img_l: Option<String> = r.get::<_, Option<String>>(5).unwrap_or(None).filter(|s| !s.is_empty()).map(|s| https_url(&s));
             let date: Option<String> = r.get::<_, rusqlite::types::Value>(6).ok().map(sql_to_string).filter(|s| !s.is_empty());
             let rar: Option<f64> = r.get::<_, rusqlite::types::Value>(7).ok().and_then(sql_to_f64);
             Ok((key, name, desc, vis, img_u, img_l, date, rar))
@@ -337,7 +348,7 @@ fn epic_sandbox_id(data_dir: &Path, game: &Value) -> Option<String> {
         .as_str()
         .or_else(|| game["legendaryApp"].as_str())
         .or_else(|| game["id"].as_str().and_then(|s| s.strip_prefix("epic-")))
-        .filter(|s| !s.is_empty())?;
+        .filter(|s| safe_id(s))?;
     if let Ok(text) = fs::read_to_string(data_dir.join("legendary").join("metadata").join(format!("{app_name}.json"))) {
         if let Ok(v) = serde_json::from_str::<Value>(text.trim_start_matches('\u{feff}')) {
             if let Some(ns) = v["metadata"]["namespace"].as_str().filter(|s| !s.is_empty()) {
@@ -367,6 +378,9 @@ async fn read_epic_eos(app: &AppHandle, game: &Value, lang: &str) -> Option<Valu
         .ok()?;
     let creds = creds?;
     let sandbox = sandbox?;
+    if !safe_id(&sandbox) || !safe_id(&creds.account_id) {
+        return None;
+    }
     let locale = if lang.is_empty() { "en" } else { lang };
     let client = crate::metadata::client();
 
@@ -661,27 +675,47 @@ fn pick_lang_str(v: &Value, lang: &str) -> String {
     }
 }
 
+fn safe_local_icon_path(ss_dir: &Path, raw: &str) -> Option<PathBuf> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let rel = Path::new(raw);
+    if rel.components().any(|c| !matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+        return None;
+    }
+    let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico") {
+        return None;
+    }
+    let canon_ss = fs::canonicalize(ss_dir).ok()?;
+    for p in [ss_dir.join(rel), ss_dir.join("images").join(rel), ss_dir.join("img").join(rel)] {
+        if !p.is_file() {
+            continue;
+        }
+        if let Ok(canon_p) = fs::canonicalize(&p) {
+            if canon_p.starts_with(&canon_ss) {
+                return Some(canon_p);
+            }
+        }
+    }
+    None
+}
+
 fn resolve_local_icon(app: Option<&AppHandle>, ss_dir: &Path, raw: &str) -> Option<String> {
     let raw = raw.trim();
     if raw.is_empty() {
         return None;
     }
-    if raw.starts_with("http://") || raw.starts_with("https://") {
-        return Some(raw.to_string());
+    if (raw.len() >= 8 && raw[..8].eq_ignore_ascii_case("https://"))
+        || (raw.len() >= 7 && raw[..7].eq_ignore_ascii_case("http://"))
+    {
+        return Some(https_url(raw));
     }
     let app = app?;
-    let candidates = [
-        ss_dir.join(raw),
-        ss_dir.join("images").join(raw),
-        ss_dir.join("img").join(raw),
-    ];
-    for p in candidates {
-        if p.is_file() {
-            let key = format!("aw|{}", p.to_string_lossy().to_lowercase());
-            return Some(register_icon(app, &key, IconSource::File(p)));
-        }
-    }
-    None
+    let p = safe_local_icon_path(ss_dir, raw)?;
+    let key = format!("aw|{}", p.to_string_lossy().to_lowercase());
+    Some(register_icon(app, &key, IconSource::File(p)))
 }
 
 fn parse_goldberg_schema(app: Option<&AppHandle>, ss_dir: &Path, text: &str, steam_lang: &str) -> Vec<AwSchemaItem> {
@@ -1076,10 +1110,8 @@ async fn read_aw(app: &AppHandle, game: &Value, lang_code: &str, want_rarity: bo
     } else if let Some(aid) = &scan.app_id {
         if let Some(s) = achievements::local_schema(app, aid, &steam_lang).await {
             s
-        } else if let Some(s) = achievements::steam_web_schema(app, aid, &steam_lang).await {
-            s
         } else {
-            Vec::new()
+            achievements::steam_web_schema(app, aid, &steam_lang).await.unwrap_or_default()
         }
     } else {
         Vec::new()
@@ -1211,10 +1243,12 @@ pub async fn get(app: &AppHandle, game_id: &str, opts: &Value) -> Result<Value, 
     let refresh = truthy(&opts["refresh"]);
     if !refresh {
         if let Some(c) = st(app).cache.lock().unwrap().get(&ck).cloned() {
-            if now_ms() - c["updated"].as_i64().unwrap_or(0) <= FRESH {
-                if !want_rarity || c["source"].as_str() != Some("watcher") || c["list"].as_array().is_some_and(|l| l.iter().any(|a| a.get("rarity").is_some_and(|r| !r.is_null()))) {
-                    return Ok(c);
-                }
+            if now_ms() - c["updated"].as_i64().unwrap_or(0) <= FRESH
+                && (!want_rarity
+                    || c["source"].as_str() != Some("watcher")
+                    || c["list"].as_array().is_some_and(|l| l.iter().any(|a| a.get("rarity").is_some_and(|r| !r.is_null()))))
+            {
+                return Ok(c);
             }
         }
     }
@@ -1519,5 +1553,29 @@ ACH_OFF = {unlocked = false, time = 0}
         assert_eq!(res["list"][1]["achieved"], false);
         assert_eq!(res["list"][1]["hidden"], true);
         let _ = fs::remove_file(&db);
+    }
+
+    #[test]
+    fn validates_ids_and_blocks_local_icon_traversal() {
+        assert!(safe_id("24603299a7be4d4e9a628d002f36d5d6"));
+        assert!(!safe_id("../secret"));
+        assert!(!safe_id("a/b"));
+        assert!(!safe_id("a\\b"));
+        assert!(!safe_id(""));
+
+        let dir = std::env::temp_dir().join(format!("ps5gl_icon_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("images")).unwrap();
+        let valid = dir.join("images").join("ok.png");
+        fs::write(&valid, b"png").unwrap();
+        let txt = dir.join("images").join("note.txt");
+        fs::write(&txt, b"txt").unwrap();
+
+        assert!(safe_local_icon_path(&dir, "ok.png").is_some());
+        assert!(safe_local_icon_path(&dir, "images/ok.png").is_some());
+        assert!(safe_local_icon_path(&dir, "../../Windows/win.ini").is_none());
+        assert!(safe_local_icon_path(&dir, r"C:\Windows\win.ini").is_none());
+        assert!(safe_local_icon_path(&dir, "note.txt").is_none());
+        let _ = fs::remove_dir_all(&dir);
     }
 }
