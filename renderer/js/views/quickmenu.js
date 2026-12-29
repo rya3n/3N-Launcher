@@ -1907,7 +1907,7 @@ export class QuickMenu {
         pushNotification({ template: 'A', title: title || pl.name, body: t('Playing on Spotify'), icon: 'music', kind: 'system' });
       } catch (e) {
         const msg = String(e?.message || e || 'Could not start Spotify playback.').replace(/^Error:\s*/, '');
-        pushNotification({ template: 'A', error: true, title: 'Spotify', body: msg, icon: 'music', kind: 'system' });
+        pushNotification({ template: 'A', error: true, title: 'Spotify', body: t(msg), icon: 'music', kind: 'system' });
       }
     };
     let tracks = [];
@@ -1915,7 +1915,7 @@ export class QuickMenu {
       tracks = await loadSpotifyTracks(pl.id);
     } catch (e) {
       const msg = String(e?.message || e || 'Could not load tracks.').replace(/^Error:\s*/, '');
-      pushNotification({ template: 'A', error: true, title: pl.name, body: msg, icon: 'music', kind: 'system' });
+      pushNotification({ template: 'A', error: true, title: pl.name, body: t(msg), icon: 'music', kind: 'system' });
       return;
     }
     const items = [];

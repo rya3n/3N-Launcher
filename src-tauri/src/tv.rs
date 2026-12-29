@@ -54,20 +54,36 @@ fn unpack(base: &Path, bytes: &[u8]) -> Option<PathBuf> {
     }
     std::fs::create_dir_all(base).ok()?;
     let staging = base.join(format!("{VERSION}-{}.tmp", std::process::id()));
+    let _ = std::fs::remove_dir_all(&staging);
     std::fs::create_dir(&staging).ok()?;
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
-    zip.extract(&staging).ok()?;
-    if !staging.join("manifest.json").is_file() {
-        return None;
+    let result = (|| -> Option<PathBuf> {
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).ok()?;
+        zip.extract(&staging).ok()?;
+        if !staging.join("manifest.json").is_file() {
+            return None;
+        }
+        let path = base.join(VERSION);
+        if path.join("manifest.json").is_file() {
+            return Some(path);
+        }
+        if path.exists() {
+            let _ = std::fs::remove_dir_all(&path);
+        }
+        std::fs::rename(&staging, &path).ok()?;
+        Some(path)
+    })();
+    if staging.exists() {
+        let _ = std::fs::remove_dir_all(&staging);
     }
-    let path = base.join(VERSION);
-    std::fs::rename(staging, &path).ok()?;
-    Some(path)
+    result
 }
 
 #[test]
 fn rejects_unverified_filter_bundle() {
-    assert!(unpack(Path::new("."), b"untrusted").is_none());
+    let dir = std::env::temp_dir().join(format!("ps5gl-tv-unpack-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(unpack(&dir, b"untrusted").is_none());
+    assert!(!dir.exists());
 }
 
 #[cfg(test)]

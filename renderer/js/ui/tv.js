@@ -135,7 +135,7 @@ export function openYouTube() {
     }
     return;
   }
-  const user = (state.settings.profileId || 'p1').replace(/[^a-z0-9]/gi, '').slice(0, 24);
+  const user = (state.settings.profileId || 'p1').replace(/[^a-z0-9]/gi, '').slice(0, 24) || 'p1';
   const web = document.createElement('webview');
   web.className = 'su-webview';
   web.setAttribute('partition', 'persist:tv-' + user);
@@ -158,7 +158,7 @@ export function openYouTube() {
   const timeout = setTimeout(fail, 45000);
   const off = on('sleep', asleep => { if (asleep) parkYouTube(); });
   const offProfile = on('settings', (k) => {
-    if ((state.settings.profileId || 'p1').replace(/[^a-z0-9]/gi, '').slice(0, 24) !== user) ctl.close();
+    if (((state.settings.profileId || 'p1').replace(/[^a-z0-9]/gi, '').slice(0, 24) || 'p1') !== user) ctl.close();
     else if ((k === 'youtubeVolume' || k === null) && session?.web) applyVolume(session.web, getYouTubeVolume());
   });
   const ctl = mountOverlay(root, (action, meta) => {
@@ -177,7 +177,7 @@ export function openYouTube() {
     offProfile();
     web.remove();
     web.disposeGuest?.();
-    if (!session?.parked) emit('trailer-audio', false);
+    emit('trailer-audio', false);
     session = null;
     publish(false);
   } });
@@ -187,7 +187,9 @@ export function openYouTube() {
     warningUntil = performance.now() + 2600;
     status.textContent = t('uBlock Origin Lite unavailable');
   });
-  web.addEventListener('did-fail-load', fail);
+  web.addEventListener('did-fail-load', () => {
+    if (!web._ready) fail();
+  });
   web.addEventListener('dom-ready', () => {
     if (!web.isConnected) return;
     clearTimeout(timeout);

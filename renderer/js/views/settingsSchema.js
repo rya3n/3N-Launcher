@@ -238,7 +238,7 @@ function spotifyItems() {
       try {
         await spotifySetup(v);
       } catch (e) {
-        await infoDialog({ title: 'Spotify', html: escapeHtml(String(e?.message || e)) });
+        await infoDialog({ title: 'Spotify', html: escapeHtml(t(String(e?.message || e))) });
       }
     },
   });
@@ -256,7 +256,7 @@ function spotifyItems() {
         await spotifySetup(clip);
         pushNotification({ template: 'A', title: 'Spotify', body: t('Client ID pasted from clipboard.'), icon: 'music', kind: 'system' });
       } catch (e) {
-        await infoDialog({ title: 'Spotify', html: escapeHtml(String(e?.message || e)) });
+        await infoDialog({ title: 'Spotify', html: escapeHtml(t(String(e?.message || e))) });
       }
     },
   });

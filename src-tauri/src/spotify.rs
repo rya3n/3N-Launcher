@@ -38,6 +38,7 @@ pub struct Spotify {
     creds: Mutex<Value>,
     state: Mutex<Value>,
     auth_gen: AtomicU64,
+    auth_cancel: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     refresh_lock: tokio::sync::Mutex<()>,
 }
 
@@ -167,7 +168,15 @@ impl Spotify {
             creds: Mutex::new(creds),
             state: Mutex::new(state),
             auth_gen: AtomicU64::new(0),
+            auth_cancel: Mutex::new(None),
             refresh_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn cancel_auth(&self) {
+        self.auth_gen.fetch_add(1, Ordering::SeqCst);
+        if let Some(tx) = self.auth_cancel.lock().unwrap().take() {
+            let _ = tx.send(());
         }
     }
 
@@ -333,9 +342,8 @@ async fn access_token(app: &AppHandle, force_refresh: bool) -> Result<String, St
         ("client_id", &client_id),
     ])
     .await
-    .map_err(|e| {
+    .inspect_err(|e| {
         sp.set_state(app, "needs-auth", Some(e.clone()));
-        e
     })?;
     store_tokens(sp, &tok);
     sp.save_creds();
@@ -346,7 +354,7 @@ async fn access_token(app: &AppHandle, force_refresh: bool) -> Result<String, St
 }
 
 async fn api_request(app: &AppHandle, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<(reqwest::StatusCode, Value), String> {
-    let url = if path.starts_with("http") { path.to_string() } else { format!("{API_BASE}{path}") };
+    let url = format!("{API_BASE}{path}");
     for attempt in 0..2 {
         let token = access_token(app, attempt == 1).await?;
         let mut req = client().request(method.clone(), &url).bearer_auth(&token);
@@ -408,19 +416,34 @@ pub async fn connect(app: &AppHandle) -> Value {
         sp.set_state(app, "setup", Some("Enter your Spotify Client ID first.".into()));
         return sp.public_state();
     };
-    if has_refresh {
-        if ensure_ready(app).await.is_ok() {
-            return sp.public_state();
+    if has_refresh && ensure_ready(app).await.is_ok() {
+        return sp.public_state();
+    }
+    sp.cancel_auth();
+    let gen = sp.auth_gen.load(Ordering::SeqCst);
+    let mut last_err = None;
+    let mut listener_opt = None;
+    for attempt in 0..6 {
+        match tokio::net::TcpListener::bind(BIND_ADDR).await {
+            Ok(l) => {
+                listener_opt = Some(l);
+                break;
+            }
+            Err(e) => {
+                last_err = Some(e);
+                if attempt < 5 {
+                    tokio::time::sleep(Duration::from_millis(30)).await;
+                }
+            }
         }
     }
-    let gen = sp.auth_gen.fetch_add(1, Ordering::SeqCst) + 1;
-    let listener = match tokio::net::TcpListener::bind(BIND_ADDR).await {
-        Ok(l) => l,
-        Err(e) => {
-            sp.set_state(app, "error", Some(format!("Port 43821 is busy: {e}")));
-            return sp.public_state();
-        }
+    let Some(listener) = listener_opt else {
+        let msg = last_err.map(|e| format!("Port 43821 is busy: {e}")).unwrap_or_else(|| "Port 43821 is busy.".into());
+        sp.set_state(app, "error", Some(msg));
+        return sp.public_state();
     };
+    let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
+    *sp.auth_cancel.lock().unwrap() = Some(cancel_tx);
     let verifier = random_b64(48);
     let challenge = pkce_challenge(&verifier);
     let state_nonce = random_b64(18);
@@ -442,11 +465,19 @@ pub async fn connect(app: &AppHandle) -> Value {
     let app_bg = app.clone();
     tauri::async_runtime::spawn(async move {
         let sp = spotify(&app_bg);
-        let accepted = tokio::time::timeout(Duration::from_secs(180), listener.accept()).await;
+        let accepted = tokio::select! {
+            _ = &mut cancel_rx => {
+                drop(listener);
+                return;
+            }
+            res = tokio::time::timeout(Duration::from_secs(180), listener.accept()) => res,
+        };
         if sp.auth_gen.load(Ordering::SeqCst) != gen {
+            drop(listener);
             return;
         }
         let Ok(Ok((mut stream, _))) = accepted else {
+            drop(listener);
             sp.set_state(&app_bg, "needs-auth", Some("Spotify sign-in timed out. Try again.".into()));
             return;
         };
@@ -460,7 +491,7 @@ pub async fn connect(app: &AppHandle) -> Value {
         let parsed = parse_callback_query(&req);
         let (ok_page, res) = match parsed {
             Some((Some(code), Some(st), None)) if st == state_nonce => {
-                ("Connected to PS5 Game Launcher. You can close this tab.", Ok(code))
+                ("Connected to 3N Launcher. You can close this tab.", Ok(code))
             }
             Some((_, _, Some(err))) => (
                 "Spotify authorization was cancelled. You can close this tab.",
@@ -515,7 +546,7 @@ pub async fn connect(app: &AppHandle) -> Value {
 
 pub fn disconnect(app: &AppHandle) -> Value {
     let sp = spotify(app);
-    sp.auth_gen.fetch_add(1, Ordering::SeqCst);
+    sp.cancel_auth();
     {
         let mut c = sp.creds.lock().unwrap();
         c["access"] = Value::Null;
@@ -532,7 +563,7 @@ pub fn disconnect(app: &AppHandle) -> Value {
 
 pub fn forget(app: &AppHandle) -> Value {
     let sp = spotify(app);
-    sp.auth_gen.fetch_add(1, Ordering::SeqCst);
+    sp.cancel_auth();
     *sp.creds.lock().unwrap() = json!({});
     let _ = std::fs::remove_file(&sp.file);
     sp.set_state(app, "setup", None);
@@ -726,5 +757,19 @@ mod tests {
             pkce_challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
+    }
+
+    #[test]
+    fn handles_denied_callback_and_friendly_play_errors() {
+        let req = "GET /callback?error=access_denied&state=xyz HTTP/1.1\r\nHost: 127.0.0.1:43821\r\n\r\n";
+        let (code, st, err) = parse_callback_query(req).unwrap();
+        assert!(code.is_none());
+        assert_eq!(st.as_deref(), Some("xyz"));
+        assert_eq!(err.as_deref(), Some("access_denied"));
+
+        let premium = friendly_play_error(reqwest::StatusCode::FORBIDDEN, &json!({ "error": { "reason": "PREMIUM_REQUIRED" } }));
+        assert!(premium.contains("Spotify Premium"));
+        let nodev = friendly_play_error(reqwest::StatusCode::NOT_FOUND, &json!({ "error": { "reason": "NO_ACTIVE_DEVICE" } }));
+        assert!(nodev.contains("Open the Spotify app"));
     }
 }

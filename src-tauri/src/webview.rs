@@ -231,7 +231,12 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
         })
         .map_err(|e| e.to_string())?;
     }
-    let env = erx.await.map_err(|e| e.to_string())?.get().ok_or("no WebView2 environment")?;
+    let env = tokio::time::timeout(std::time::Duration::from_secs(15), erx)
+        .await
+        .map_err(|_| "WebView2 environment timed out.".to_string())?
+        .map_err(|e| e.to_string())?
+        .get()
+        .ok_or("no WebView2 environment")?;
     let env = SendBox(env);
     let ua = if tv { crate::tv::AGENT } else { a["ua"].as_str().unwrap_or("") }.to_string();
     let rect = rect_of(&a["rect"]);
@@ -458,7 +463,9 @@ unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICor
             if let Some(args) = args {
                 let mut ok = windows::core::BOOL::default();
                 let _ = args.IsSuccess(&mut ok);
-                if !ok.as_bool() {
+                let mut status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+                let _ = args.WebErrorStatus(&mut status);
+                if !ok.as_bool() && status != COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
                     event(id, "did-fail-load", json!({ "isMainFrame": true }));
                 }
             }
@@ -833,5 +840,17 @@ mod tests {
         assert!(!allowed(&kind.hosts, "https://../"));
         assert!(!kind.start.is_match("http://example.com/"));
         assert!(!kind.start.is_match("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn tv_partition_restricts_hosts_and_validates_profile_id() {
+        let kind = kind_of("persist:tv-p1").expect("persist:tv-p1 kind");
+        assert!(kind.start.is_match("https://www.youtube.com/tv"));
+        assert!(allowed(&kind.hosts, "https://www.youtube.com/tv"));
+        assert!(allowed(&kind.hosts, "https://accounts.google.com/signin/v2/identifier"));
+        assert!(!allowed(&kind.hosts, "https://evil.example.com/"));
+        assert!(kind_of("persist:tv-").is_none());
+        assert!(kind_of("persist:tv-../evil").is_none());
+        assert!(kind_of("persist:tv-a_b").is_none());
     }
 }
