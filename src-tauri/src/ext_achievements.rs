@@ -1299,6 +1299,23 @@ async fn mtimes(paths: &[PathBuf]) -> Vec<Option<SystemTime>> {
     out
 }
 
+fn should_probe_empty(probe_ticks: u32) -> bool {
+    if probe_ticks == 0 {
+        return false;
+    }
+    if probe_ticks <= 30 {
+        probe_ticks % 5 == 0
+    } else if probe_ticks <= 150 {
+        probe_ticks % 15 == 0
+    } else {
+        probe_ticks % 30 == 0
+    }
+}
+
+fn retain_watched_cache(cache: &mut HashMap<String, Value>, active: &HashSet<String>) {
+    cache.retain(|k, _| k.split('|').next().is_some_and(|gid| active.contains(gid)));
+}
+
 async fn watch_ext(app: AppHandle, gid: String, g: Value, stop: Arc<AtomicBool>) {
     let lang = crate::setting(&app, "language").as_str().unwrap_or("en").to_string();
     let lang_code = if lang == "auto" || lang.is_empty() { "en".to_string() } else { lang };
@@ -1333,8 +1350,8 @@ async fn watch_ext(app: AppHandle, gid: String, g: Value, stop: Arc<AtomicBool>)
                 false
             }
         } else if watch_files.is_empty() {
-            // Game may create its Achievement Watcher save file on its very first unlock; probe every 10 s.
-            probe_ticks % 5 == 0
+            // Game may create its Achievement Watcher save file on its first unlock; back off 10s -> 30s -> 60s.
+            should_probe_empty(probe_ticks)
         } else {
             let cur = mtimes(&watch_files).await;
             if cur != last_mtimes {
@@ -1417,6 +1434,12 @@ pub fn stop(app: &AppHandle) {
     for (_, w) in st(app).watches.lock().unwrap().drain() {
         w.stop.store(true, Ordering::SeqCst);
     }
+}
+
+pub fn trim_cache(app: &AppHandle) {
+    let active: HashSet<String> = st(app).watches.lock().unwrap().keys().cloned().collect();
+    let mut cache = st(app).cache.lock().unwrap();
+    retain_watched_cache(&mut cache, &active);
 }
 
 #[cfg(test)]
@@ -1577,5 +1600,28 @@ ACH_OFF = {unlocked = false, time = 0}
         assert!(safe_local_icon_path(&dir, r"C:\Windows\win.ini").is_none());
         assert!(safe_local_icon_path(&dir, "note.txt").is_none());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn empty_watch_probe_backs_off_over_time() {
+        assert!(!should_probe_empty(0));
+        assert!(should_probe_empty(5));
+        assert!(should_probe_empty(30));
+        assert!(!should_probe_empty(35));
+        assert!(should_probe_empty(45));
+        assert!(should_probe_empty(150));
+        assert!(!should_probe_empty(165));
+        assert!(should_probe_empty(180));
+    }
+
+    #[test]
+    fn trim_cache_retains_only_watched_external_games() {
+        let mut cache = HashMap::new();
+        cache.insert("gog-123|pt".to_string(), json!({ "total": 5 }));
+        cache.insert("epic-abc|en".to_string(), json!({ "total": 10 }));
+        let active = HashSet::from(["gog-123".to_string()]);
+        retain_watched_cache(&mut cache, &active);
+        assert_eq!(cache.len(), 1);
+        assert!(cache.contains_key("gog-123|pt"));
     }
 }

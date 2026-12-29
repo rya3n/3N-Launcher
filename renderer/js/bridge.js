@@ -537,6 +537,10 @@
       const box = el.parentElement;
       if (box) box.classList.toggle('parked', parked);
       if (!parked) {
+        if (el._made && !el._dead) {
+          await webCall('suspend', { id, on: false }).catch(() => {});
+        }
+        if (el._parked || el._dead) return;
         el._sig = '';
         startFollowing();
         return;
@@ -549,6 +553,9 @@
       el._sig = `${rect}|${radius}|false`;
       await webCall('bounds', { id, rect, radius: Math.round(radius * dpr), visible: false }).catch(() => {});
       await new Promise((r) => requestAnimationFrame(() => r()));
+      if (el._parked && !el._dead) {
+        await webCall('suspend', { id, on: true }).catch(() => {});
+      }
     };
     el.disposeGuest = () => {
       if (el._made && !el._dead) {

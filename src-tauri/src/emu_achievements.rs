@@ -87,6 +87,17 @@ impl EmuAchievements {
     }
 }
 
+fn ra_client() -> &'static reqwest::Client {
+    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+        reqwest::Client::builder()
+            .user_agent("PS5GameLauncher/2.0")
+            .timeout(Duration::from_secs(15))
+            .build()
+            .unwrap()
+    });
+    &CLIENT
+}
+
 fn st(app: &AppHandle) -> &EmuAchievements {
     &launcher(app).inner().emu_achievements
 }
@@ -859,14 +870,7 @@ async fn ra_game_list(app: &AppHandle, api_key: &str, console_id: u32) -> Result
         }
     }
 
-    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-        reqwest::Client::builder()
-            .user_agent("PS5GameLauncher/2.0")
-            .timeout(Duration::from_secs(15))
-            .build()
-            .unwrap()
-    });
-    let res = CLIENT
+    let res = ra_client()
         .get(format!("{RA_API}/API_GetGameList.php"))
         .query(&[("y", api_key), ("i", &console_id.to_string()), ("f", "1")])
         .send()
@@ -919,14 +923,7 @@ async fn read_retroachievements(app: &AppHandle, game: &Value) -> Result<Option<
         return Ok(None);
     };
 
-    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
-        reqwest::Client::builder()
-            .user_agent("PS5GameLauncher/2.0")
-            .timeout(Duration::from_secs(15))
-            .build()
-            .unwrap()
-    });
-    let res = CLIENT
+    let res = ra_client()
         .get(format!("{RA_API}/API_GetGameInfoAndUserProgress.php"))
         .query(&[("y", key.as_str()), ("u", user.as_str()), ("g", &ra_id.to_string())])
         .send()
@@ -1230,6 +1227,12 @@ pub fn stop(app: &AppHandle) {
     for (_, w) in st(app).watches.lock().unwrap().drain() {
         w.stop.store(true, Ordering::SeqCst);
     }
+}
+
+pub fn trim_cache(app: &AppHandle) {
+    let active: HashSet<String> = st(app).watches.lock().unwrap().keys().cloned().collect();
+    st(app).cache.lock().unwrap().retain(|k, _| k.split('|').next().is_some_and(|gid| active.contains(gid)));
+    st(app).ra_lists.lock().unwrap().clear();
 }
 
 #[cfg(test)]

@@ -494,6 +494,11 @@ pub fn set_sleep(app: &AppHandle, on: bool) {
         crate::gamepass::trim_cache();
         crate::epicstore::trim_cache();
         crate::store3n::trim_cache();
+        crate::achievements::trim_cache(app);
+        crate::ext_achievements::trim_cache(app);
+        crate::emu_achievements::trim_cache(app);
+    } else {
+        crate::ds4_battery::wake();
     }
     send(app, "app:sleep", on);
 }

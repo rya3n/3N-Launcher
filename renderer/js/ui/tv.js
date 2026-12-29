@@ -97,16 +97,17 @@ export function parkYouTube() {
   session.parked = true;
   web.blur();
   ctl.suspend();
-  web.setParked?.(true);
-  pausePlayer(web);
   emit('trailer-audio', false);
+  Promise.resolve(pausePlayer(web)).finally(() => {
+    if (session && session.web === web && session.parked) web.setParked?.(true);
+  });
 }
 
 function pausePlayer(web) {
-  if (!web._ready) return;
+  if (!web._ready) return Promise.resolve();
   // Only resume media which was playing when the user left. A play event
   // can arrive after Home if the player was still buffering.
-  web.executeJavaScript(`(() => {
+  return web.executeJavaScript(`(() => {
     if (window.__psglResume) return;
     const playing = new Set();
     function pause({ target: m }) {
@@ -127,11 +128,15 @@ function pausePlayer(web) {
 export function openYouTube() {
   if (session) {
     if (session.parked) {
-      session.parked = false;
-      session.ctl.resume();
-      session.web.setParked?.(false);
-      if (session.web._ready) session.web.executeJavaScript('window.__psglResume?.()').catch(() => {});
+      const cur = session;
+      cur.parked = false;
+      cur.ctl.resume();
       emit('trailer-audio', true);
+      Promise.resolve(cur.web.setParked?.(false)).finally(() => {
+        if (session === cur && !cur.parked && cur.web._ready) {
+          cur.web.executeJavaScript('window.__psglResume?.()').catch(() => {});
+        }
+      });
     }
     return;
   }

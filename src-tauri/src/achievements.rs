@@ -620,6 +620,20 @@ pub fn stop(app: &AppHandle) {
     }
 }
 
+fn retain_watched_cache(cache: &mut HashMap<String, Value>, rarities: &mut HashMap<String, (i64, HashMap<String, f64>)>, active: &HashSet<String>) {
+    cache.retain(|k, _| k.split('|').nth(1).is_some_and(|id| active.contains(id)));
+    if rarities.len() > 16 {
+        rarities.retain(|id, _| active.contains(id));
+    }
+}
+
+pub fn trim_cache(app: &AppHandle) {
+    let active: HashSet<String> = st(app).watches.lock().unwrap().keys().cloned().collect();
+    let mut cache = st(app).cache.lock().unwrap();
+    let mut rarities = st(app).rarities.lock().unwrap();
+    retain_watched_cache(&mut cache, &mut rarities, &active);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -641,5 +655,23 @@ mod tests {
         assert_eq!(normalize_icon_url(modern), modern);
         assert_eq!(normalize_icon_url(local), local);
         assert_eq!(normalize_icon_url(ra), ra);
+    }
+
+    #[test]
+    fn trim_cache_keeps_only_watched_games() {
+        let mut cache = HashMap::new();
+        cache.insert("12345|570|english".to_string(), json!({ "total": 10 }));
+        cache.insert("|730|brazilian".to_string(), json!({ "total": 20 }));
+        let mut rarities = HashMap::new();
+        for i in 0..20 {
+            rarities.insert(i.to_string(), (0, HashMap::new()));
+        }
+        rarities.insert("570".to_string(), (0, HashMap::new()));
+        let active = HashSet::from(["570".to_string()]);
+        retain_watched_cache(&mut cache, &mut rarities, &active);
+        assert_eq!(cache.len(), 1);
+        assert!(cache.contains_key("12345|570|english"));
+        assert_eq!(rarities.len(), 1);
+        assert!(rarities.contains_key("570"));
     }
 }

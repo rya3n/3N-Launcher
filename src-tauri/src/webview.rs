@@ -564,6 +564,35 @@ pub async fn bounds(app: &AppHandle, a: Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+pub async fn suspend(app: &AppHandle, id: u32, on: bool) -> Result<Value, String> {
+    on_ui(app, move || {
+        with_guest(id, |g| unsafe {
+            let Some(core) = &g.core else { return };
+            if on {
+                if g.visible {
+                    return;
+                }
+                if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+                    let _ = c19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+                }
+                if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
+                    let done = webview2_com::TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())));
+                    let _ = c3.TrySuspend(&done);
+                }
+            } else {
+                if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
+                    let _ = c3.Resume();
+                }
+                if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+                    let _ = c19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+                }
+            }
+        });
+    })
+    .await?;
+    Ok(Value::Null)
+}
+
 pub async fn destroy(app: &AppHandle, id: u32) -> Result<Value, String> {
     on_ui(app, move || {
         if let Some(g) = GUESTS.with(|g| g.borrow_mut().remove(&id)) {
@@ -799,6 +828,7 @@ pub async fn dispatch(app: &AppHandle, op: &str, a: Value) -> Result<Value, Stri
     match op {
         "create" => create(app, a).await,
         "bounds" => bounds(app, a).await,
+        "suspend" => suspend(app, id, a["on"] != false).await,
         "destroy" => destroy(app, id).await,
         "navigate" => navigate(app, id, a["url"].as_str().unwrap_or("").to_string()).await,
         "reload" => reload(app, id).await,

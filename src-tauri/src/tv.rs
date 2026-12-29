@@ -19,6 +19,17 @@ const VERSION: &str = "2026.1223.54";
 const HASH: &str = "aafc18859c7945eb4d1c93d6833c2e8f97a9328867b6dc0105eff4cd9235bef7";
 static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+fn client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+        reqwest::Client::builder()
+            .user_agent("PS5GameLauncher-TV")
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    &CLIENT
+}
+
 pub async fn extension(app: &tauri::AppHandle) -> Option<PathBuf> {
     let _lock = INSTALL.lock().await;
     let base = crate::launcher(app).dirs.data.join("TVFilters");
@@ -27,10 +38,8 @@ pub async fn extension(app: &tauri::AppHandle) -> Option<PathBuf> {
         return Some(path);
     }
     let url = format!("https://github.com/uBlockOrigin/uBOL-home/releases/download/{VERSION}/uBOLite_{VERSION}.edge.zip");
-    let mut response = reqwest::Client::new()
+    let mut response = client()
         .get(url)
-        .header("User-Agent", "PS5GameLauncher-TV")
-        .timeout(std::time::Duration::from_secs(30))
         .send()
         .await
         .ok()?

@@ -457,6 +457,7 @@ pub async fn show(app: &AppHandle, info: Value) {
         tauri::async_runtime::spawn(async move { sys.set_pad_forward(true).await });
     }
     on_visibility(app, true).await;
+    crate::ds4_battery::wake();
     // Ready to take the game's picture (Home's wave starts from it): the
     // capture device is made once, here, rather than when Home is pressed.
     // (A moment later: not while the menu's opening frames are drawn.)

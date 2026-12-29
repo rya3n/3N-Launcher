@@ -426,19 +426,24 @@ async function main() {
   on('settings', applySettings);
   on('window', applyWindow);
   on('theme-music', updateAmbient);
-  // In-game sleep: close the audio output (the next sound opens a fresh one).
+  // In-game sleep: close the audio output (the next sound opens a fresh one) and pause the clock timer.
+  let clockTimer = setInterval(updateClocks, 5000);
   on('sleep', (asleep) => {
     if (asleep) {
       resetAudio();
       updateAmbient();
+      if (clockTimer) {
+        clearInterval(clockTimer);
+        clockTimer = 0;
+      }
     } else {
       warmAudio();
+      if (!clockTimer) clockTimer = setInterval(updateClocks, 5000);
       updateClocks();
     }
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) updateClocks(); });
   on('clock', updateClocks);
-  setInterval(updateClocks, 5000);
 
   // Guide button read natively (works for every controller type).
   api.on('pad:action', (a) => {

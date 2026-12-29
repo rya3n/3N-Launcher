@@ -19,7 +19,7 @@ use std::{
     path::PathBuf,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Mutex,
+        LazyLock, Mutex,
     },
     time::Duration,
 };
@@ -136,12 +136,15 @@ fn parse_callback_query(req: &str) -> Option<(Option<String>, Option<String>, Op
     Some((code, state, error))
 }
 
-fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .user_agent("PS5GameLauncher-Spotify")
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+fn client() -> &'static reqwest::Client {
+    static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .user_agent("PS5GameLauncher-Spotify")
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    });
+    &CLIENT
 }
 
 impl Spotify {

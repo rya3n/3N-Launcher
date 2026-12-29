@@ -21,7 +21,19 @@ use std::{
 };
 use tauri::AppHandle;
 
-const POLL_INTERVAL: Duration = Duration::from_secs(5);
+const POLL_ACTIVE: Duration = Duration::from_secs(5);
+const POLL_IDLE_NONE: Duration = Duration::from_secs(20);
+const POLL_ASLEEP: Duration = Duration::from_secs(30);
+
+fn next_poll_interval(has_ds4: bool, asleep: bool, overlay_visible: bool) -> Duration {
+    if asleep && !overlay_visible {
+        POLL_ASLEEP
+    } else if has_ds4 {
+        POLL_ACTIVE
+    } else {
+        POLL_IDLE_NONE
+    }
+}
 const INITIAL_READ_TIMEOUT_MS: u32 = 300;
 const FOLLOWUP_READ_TIMEOUT_MS: u32 = 150;
 const WRITE_TIMEOUT_MS: u32 = 200;
@@ -576,15 +588,25 @@ fn worker_loop(w: Arc<Worker>) {
             }
             st.app.clone()
         };
+        let mut wait = POLL_IDLE_NONE;
         if let Some(app) = app_opt {
             let pads = poll_ds4_pads();
+            let has_ds4 = !pads.is_empty();
             crate::controller::set_ds4_pads(&app, pads);
+            wait = next_poll_interval(has_ds4, crate::games::asleep(&app), crate::overlay::visible(&app));
         }
         let st = w.state.lock().unwrap();
         if w.stop.load(Ordering::SeqCst) {
             break;
         }
-        let _ = w.wake.wait_timeout(st, POLL_INTERVAL).unwrap();
+        let _ = w.wake.wait_timeout(st, wait).unwrap();
+    }
+}
+
+pub fn wake() {
+    if let Some(w) = WORKER.get() {
+        let _st = w.state.lock().unwrap();
+        w.wake.notify_all();
     }
 }
 
@@ -694,5 +716,15 @@ mod tests {
         // Short buffers are safely rejected.
         assert_eq!(parse_ds4_input_report(&usb[..20], false), None);
         assert_eq!(parse_ds4_input_report(&bt[..32], true), None);
+    }
+
+    #[test]
+    fn adaptive_poll_interval_scales_with_activity() {
+        assert_eq!(next_poll_interval(true, false, false), POLL_ACTIVE);
+        assert_eq!(next_poll_interval(false, false, false), POLL_IDLE_NONE);
+        assert_eq!(next_poll_interval(true, true, false), POLL_ASLEEP);
+        assert_eq!(next_poll_interval(false, true, false), POLL_ASLEEP);
+        assert_eq!(next_poll_interval(true, true, true), POLL_ACTIVE);
+        assert_eq!(next_poll_interval(false, true, true), POLL_IDLE_NONE);
     }
 }
