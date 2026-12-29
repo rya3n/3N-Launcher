@@ -5,7 +5,7 @@
 // profile is mirrored into the profileName / avatar / avatarImage settings, so
 // the rest of the UI only ever reads those.
 
-import { api, state, on, emit } from './state.js';
+import { api, state, on, emit, refreshSteamView } from './state.js';
 import { pickImage } from './ui/filebrowser.js';
 
 const uid = () => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -16,6 +16,7 @@ function fromSettings(s) {
     name: s.profileName || 'Player',
     avatar: s.avatar || 0,
     image: s.avatarImage || null,
+    steamId64: s.profileSteamId64 || null,
     passcodeHash: s.profilePasscodeHash || null,
     passcodeSalt: s.profilePasscodeSalt || null,
   };
@@ -37,8 +38,13 @@ export function activeProfileId() {
 }
 
 async function save(patch) {
-  state.settings = { ...state.settings, ...patch };
+  const old = state.settings;
   state.settings = await api.setSettings(patch);
+  if (old.profileId !== state.settings.profileId || old.profileSteamId64 !== state.settings.profileSteamId64) {
+    emit('profile-changed');
+    await refreshSteamView();
+    if (old.profileSteamId64 !== state.settings.profileSteamId64) api.scan().catch(() => {});
+  }
   emit('settings', null);
 }
 
@@ -53,6 +59,7 @@ export async function useProfile(id) {
     profileName: p.name,
     avatar: p.avatar,
     avatarImage: p.image || null,
+    profileSteamId64: p.steamId64 || null,
     profilePasscodeHash: p.passcodeHash || null,
     profilePasscodeSalt: p.passcodeSalt || null,
   });

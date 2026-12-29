@@ -54,6 +54,7 @@ fn info(app: &AppHandle) -> Value {
         "epic": i.epic,
         "xbox": i.xbox,
         "ubisoft": i.ubisoft,
+        "gog": i.gog,
         "excluded": library::excluded_count(app),
     })
 }
@@ -176,6 +177,12 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                 "info": i,
             }))
         }
+        "profile:steamView" => crate::steamowned::profile_view(&app, arg(&args, 0).as_str().unwrap_or("view")).await,
+        "profile:steamOpen" => {
+            games::allow_steam_window(&app, 6000);
+            winapi::open_external("steam://open/main");
+            Ok(Value::Null)
+        }
         "info:get" => Ok(info(&app)),
         "gpu:getPreference" => crate::gpu::gpu_preference(None),
         "gpu:setPreference" => crate::gpu::gpu_preference(Some(&arg(&args, 0))),
@@ -243,7 +250,10 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                     eprintln!("[startup] {e}");
                 }
             }
-            if ["scanSteam", "scanEpic", "scanXbox", "scanUbisoft", "steamOwned", "epicOwned"].iter().any(|k| patch.get(*k).is_some_and(|v| Some(v) != prev.get(*k))) {
+            if prev["profileSteamId64"] != saved["profileSteamId64"] {
+                steamfriends::profile_changed(&app);
+            }
+            if ["scanSteam", "scanEpic", "scanXbox", "scanUbisoft", "scanGog", "steamOwned", "epicOwned"].iter().any(|k| patch.get(*k).is_some_and(|v| Some(v) != prev.get(*k))) {
                 let a = app.clone();
                 tauri::async_runtime::spawn(async move {
                     library::scan(&a, true).await;

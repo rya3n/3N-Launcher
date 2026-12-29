@@ -775,6 +775,7 @@ export class HomeView {
       items: [
         { label: 'Profile', icon: 'psUser', run: () => this.router.open('settings', { category: 'users' }) },
         { label: 'Trophies', icon: 'trophy', run: () => openAllTrophies() },
+        { label: 'Steam Account', icon: 'steam', run: () => import('./profileSettings.js').then((m) => m.linkSteam()) },
         { label: 'Switch User', icon: 'user', run: () => emit('switch-user') },
         { label: state.window.fullscreen ? 'Switch to Window' : 'Switch to Full Screen', icon: state.window.fullscreen ? 'windowed' : 'maximize', run: () => api.windowAction('toggleFullscreen') },
         { label: 'Minimize Launcher', icon: 'minimize', run: () => api.windowAction('minimize') },

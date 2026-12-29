@@ -4,6 +4,7 @@
 // Central app state + a tiny event bus. Everything that talks to the main
 // process goes through window.api (see main/preload.js).
 
+import { steamFilter } from './steamView.js';
 import { t } from './i18n.js';
 
 export const api = window.api;
@@ -52,24 +53,71 @@ export function emit(evt, data) {
   }
 }
 
+let library = [];
+let visibleGame = null;
+let viewGeneration = 0;
+
+function projectLibrary() {
+  if (!visibleGame) {
+    state.games = library;
+    return;
+  }
+  const times = state.settings.profileSteamId64 && state.steamView?.times;
+  state.games = [];
+  for (const g of library) {
+    if (!state.running.has(g.id) && !visibleGame(g)) continue;
+    if (times && g.source === 'steam') {
+      const [steamPlaytime, steamLastPlayed] = times[g.steamAppId] || [0, 0];
+      state.games.push({ ...g, steamPlaytime, steamLastPlayed });
+    } else {
+      state.games.push(g);
+    }
+  }
+}
+
+export async function refreshSteamView(mode = 'view') {
+  const gen = ++viewGeneration;
+  const s = state.settings;
+  const view =
+    (s.profileSteamId64 || s.filterExpiredSteam) && api.steamProfileView
+      ? await api.steamProfileView(mode).catch((e) => {
+          if (mode === 'sync') throw e;
+          return {};
+        })
+      : null;
+  if (gen !== viewGeneration) return;
+  state.steamView = view;
+  visibleGame = view ? steamFilter(s, view) : null;
+  projectLibrary();
+  emit('games');
+}
+
 export async function loadState() {
   const s = await api.getState();
   state.settings = s.settings;
-  state.games = s.games;
+  library = s.games;
+  await refreshSteamView();
   state.info = s.info;
   setRunning(s.running || []);
   if (s.window) state.window = s.window;
 
   api.on('library:changed', (games) => {
-    state.games = games;
+    library = games;
+    projectLibrary();
     emit('games');
   });
   api.on('settings:changed', (settings) => {
+    const previous = state.settings;
     state.settings = settings;
+    if (previous.profileSteamId64 !== settings.profileSteamId64 || previous.filterExpiredSteam !== settings.filterExpiredSteam) {
+      refreshSteamView();
+      emit('profile-changed');
+    }
     emit('settings', null);
   });
   api.on('scan:progress', (p) => {
     state.scan = p;
+    if (p?.active === false && (state.settings.profileSteamId64 || state.settings.filterExpiredSteam)) refreshSteamView();
     emit('scan', p);
   });
   api.on('game:running', (list) => {
@@ -121,6 +169,7 @@ export async function loadState() {
 function setRunning(list) {
   const items = (list || []).map((x) => (typeof x === 'string' ? { id: x, since: Date.now() } : x));
   state.running = new Set(items.map((x) => x.id));
+  if (visibleGame) projectLibrary();
   state.runningSince = Object.fromEntries(items.map((x) => [x.id, x.since]));
 }
 
@@ -218,6 +267,7 @@ export function sourceLabel(g) {
   if (g.source === 'epic') return 'EPIC';
   if (g.source === 'xbox') return 'XBOX';
   if (g.source === 'ubisoft') return 'UBISOFT';
+  if (g.source === 'gog') return 'GOG';
   if (g.source === 'store3n') return 'LOJA 3N';
   if (g.source === 'emulator') return PLATFORM_LABELS[g.platform] || 'EMULATOR';
   if (g.launch && /^steam:/.test(g.launch.target || '')) return 'STEAM';
@@ -229,7 +279,7 @@ export function sourceName(g) {
     if (g.platform === 'switch' || g.platform === 'switch2') return t(g.platform === 'switch2' ? 'Nintendo Switch 2 ({emulator})' : 'Nintendo Switch ({emulator})', { emulator: g.emulator || 'Emulator' });
     return t('{console} ({emulator})', { console: t(CONSOLE_NAMES[g.platform] || 'Emulator'), emulator: g.emulator || 'Emulator' });
   }
-  return t({ steam: 'Steam', epic: 'Epic Games', xbox: 'Xbox', ubisoft: 'Ubisoft Connect', store3n: '3N Store', folder: 'Shortcut folder', manual: 'Added manually' }[g.source] || 'PC');
+  return t({ steam: 'Steam', epic: 'Epic Games', xbox: 'Xbox', ubisoft: 'Ubisoft Connect', gog: 'GOG Galaxy', store3n: '3N Store', folder: 'Shortcut folder', manual: 'Added manually' }[g.source] || 'PC');
 }
 
 export function gamesIn(category) {

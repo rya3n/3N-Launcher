@@ -10,6 +10,7 @@ mod debug;
 mod discord;
 mod ds4_battery;
 mod emu_achievements;
+mod ext_achievements;
 mod emulators;
 mod emus;
 mod epicdownloads;
@@ -82,6 +83,7 @@ pub struct Launcher {
     pub friends: steamfriends::SteamFriends,
     pub achievements: achievements::Achievements,
     pub emu_achievements: emu_achievements::EmuAchievements,
+    pub ext_achievements: ext_achievements::ExtAchievements,
     pub updater: updater::Updater,
     pub ytdlp: ytdlp::YtDlp,
     pub theme: thememusic::ThemeMusic,
@@ -342,6 +344,7 @@ fn main() {
             friends: steamfriends::SteamFriends::new(dirs.data.join("steamfriends.json")),
             achievements: achievements::Achievements::default(),
             emu_achievements: emu_achievements::EmuAchievements::new(dirs.data.join("ra.json")),
+            ext_achievements: ext_achievements::ExtAchievements::default(),
             updater: updater::Updater::default(),
             theme: thememusic::ThemeMusic::new(&dirs.data),
             storage: storage::Storage::new(&dirs.data),

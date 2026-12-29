@@ -34,6 +34,7 @@ const SOURCES = [
   { value: 'epic', label: 'Epic Games' },
   { value: 'xbox', label: 'Xbox' },
   { value: 'ubisoft', label: 'Ubisoft Connect' },
+  { value: 'gog', label: 'GOG Galaxy' },
   { value: 'store3n', label: '3N Store' },
   { value: 'switch', label: 'Nintendo Switch' },
   { value: 'switch2', label: 'Nintendo Switch 2' },
@@ -198,6 +199,7 @@ export class LibraryView {
         if (this.source === 'xbox') return src === 'XBOX';
         if (this.source === 'ubisoft') return src === 'UBISOFT';
         if (this.source === 'store3n') return g.source === 'store3n';
+        if (this.source === 'gog') return src === 'GOG';
         if (this.source === 'switch') return src === 'SWITCH';
         if (this.source === 'switch2') return src === 'SWITCH 2';
         if (this.source === 'playstation') return g.source === 'emulator' && /^ps\d$/.test(g.platform || '');

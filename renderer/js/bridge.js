@@ -65,6 +65,8 @@
   const CHANNELS = {
     getState: 'state:get',
     getInfo: 'info:get',
+    steamProfileView: 'profile:steamView',
+    openSteamClient: 'profile:steamOpen',
     setSettings: 'settings:set',
     getGpuPreference: 'gpu:getPreference',
     setGpuPreference: 'gpu:setPreference',

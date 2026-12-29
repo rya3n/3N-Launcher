@@ -14,6 +14,7 @@ import { glyph, renderHints } from './glyphs.js';
 import { t, language } from '../i18n.js';
 import { overlayLight } from './ps5light.js';
 
+let revision = 0;
 const cache = new Map(); // lookup key -> backend payload
 const pending = new Map();
 let listening = false;
@@ -85,7 +86,10 @@ const GRADE_LABELS = {
 };
 
 /** Clear cached achievements (e.g. after RetroAchievements credentials change). */
+on('profile-changed', clearAchievementsCache);
 export function clearAchievementsCache() {
+  revision++;
+  pending.clear();
   cache.clear();
   emit('achievements', {});
 }
@@ -101,10 +105,21 @@ export function isEmuAchievementGame(g) {
   return !!(g && g.source === 'emulator' && EMU_ACH.has(g.emu) && g.id);
 }
 
-/** Backend lookup key: `"game:<id>"` for supported emulators, else Steam app id. */
+/** Whether the game can use external achievements (GOG Galaxy, Epic Games via Legendary, or Achievement Watcher local emulator files). */
+export function isExternalAchievementGame(g) {
+  if (!g || !g.id || g.category === 'media') return false;
+  if (g.source === 'steam' || g.source === 'emulator') return false;
+  if (g.launch?.target && String(g.launch.target).startsWith('steam://')) return false;
+  return true;
+}
+
+/** Backend lookup key: `"game:<id>"` for emulators and non-Steam/store games, else Steam app id. */
 function keyOf(g) {
   if (isEmuAchievementGame(g)) {
     return state.settings.emulatorAchievements === false ? null : `game:${g.id}`;
+  }
+  if (isExternalAchievementGame(g)) {
+    return state.settings.externalAchievements === false ? null : `game:${g.id}`;
   }
   if (state.settings.steamAchievements === false) return null;
   return steamAppOf(g);
@@ -114,6 +129,7 @@ function keyOf(g) {
 function forGame(g, d) {
   if (!d) return null;
   if (isEmuAchievementGame(g)) return d.total > 0 || d.error ? d : null;
+  if (isExternalAchievementGame(g)) return d.total > 0 ? d : null;
   return g.source === 'steam' || d.known ? d : null;
 }
 
@@ -128,16 +144,21 @@ export function achievementsFor(g, { refresh = false, rarity = false } = {}) {
   listen();
   const id = keyOf(g);
   if (!id || !api.achievements) return Promise.resolve(null);
+  const generation = revision;
   const k = `${id}|${refresh ? 1 : 0}|${rarity ? 1 : 0}`;
   if (pending.has(k)) return pending.get(k).then((d) => forGame(g, d));
   const p = api
     .achievements(id, { lang: language(), refresh, rarity })
     .then((d) => {
+      if (generation !== revision) return null;
       if (d) cache.set(id, d);
+      else if (isEmuAchievementGame(g) || isExternalAchievementGame(g)) {
+        cache.set(id, { total: 0, unlocked: 0, percent: 0, known: false, list: [], updated: Date.now() });
+      }
       return d || null;
     })
     .catch(() => cache.get(id) || null)
-    .finally(() => pending.delete(k));
+    .finally(() => pending.get(k) === p && pending.delete(k));
   pending.set(k, p);
   return p.then((d) => forGame(g, d));
 }
@@ -899,6 +920,8 @@ export function openAllTrophies() {
       Array.from({ length: Math.min(4, games.length) }, async () => {
         while (revision === generation && next < games.length) {
           const game = games[next++];
+          const cached = cachedAchievements(game);
+          if (!refresh && cached?.list?.length && Date.now() - cached.updated < 60000 && cached.list.every((a) => a.rarity != null)) continue;
           const d = await achievementsFor(game, { rarity: true, refresh });
           if (revision !== generation) return;
           remember(game, d);
@@ -928,12 +951,12 @@ export function openAllTrophies() {
   return ctl;
 }
 
-/** Whether the game can have achievements to show (Steam, RPCS3/shadPS4 local trophies, or RetroAchievements). */
+/** Whether the game can have achievements to show (Steam, GOG/Epic/Achievement Watcher, RPCS3/shadPS4, or RetroAchievements). */
 export function hasAchievements(g) {
   const id = keyOf(g);
   if (!id || !api.achievements) return false;
   const c = cache.get(id);
-  if (isEmuAchievementGame(g)) {
+  if (isEmuAchievementGame(g) || isExternalAchievementGame(g)) {
     // Hide the Home box / hub card once checked if the game had no achievements at all.
     return !(c && !c.total);
   }

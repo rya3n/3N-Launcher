@@ -369,6 +369,7 @@ class Welcome {
     this.leaving = true;
     this.picked();
     if (it.profile.id !== activeProfileId()) await useProfile(it.profile.id);
+    if (state.settings.steamSwitchPrompt) await import('./profileSettings.js').then((m) => m.checkSteamAccount(true));
     this.offSettings();
     if (!protectedUser) {
       await sleep(reduce ? 0 : 85);
@@ -431,6 +432,7 @@ class Welcome {
           },
         },
         { label: hasPasscode(p) ? 'Login Passcode' : 'Set Login Passcode', icon: 'lock', run: () => manageProfilePasscode(p, anchor) },
+        { label: 'Steam Account', icon: 'steam', run: () => import('./profileSettings.js').then((m) => m.linkSteam(p, anchor)) },
         profiles().length > 1
           ? {
               label: 'Delete User',
