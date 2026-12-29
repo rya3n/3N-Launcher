@@ -24,12 +24,13 @@
 
 import { h, escapeHtml, bump } from '../util.js';
 import { icon } from '../icons.js';
-import { state, api, on, isInstalled, downloadFor, pushNotification } from '../state.js';
+import { state, api, on, emit, isInstalled, downloadFor, pushNotification } from '../state.js';
 import { sfx } from '../sound.js';
 import { rumble, mouseActive, getDevice } from '../input.js';
-import { FocusList, mountOverlay } from '../ui/overlay.js';
+import { FocusList, mountOverlay, overlayCount } from '../ui/overlay.js';
 import { heroBg } from '../ui/herobg.js';
 import { optionsMenu, filterPanel, infoDialog, screenshotViewer } from '../ui/dialogs.js';
+import { attachTrailer, openStoreMediaViewer } from '../ui/trailers.js';
 import { createOSK } from '../ui/osk.js';
 import { renderHints } from '../ui/glyphs.js';
 import { launchGame } from '../ui/gameactions.js';
@@ -1226,13 +1227,29 @@ export class StoreAppView {
     this.usesHero = true;
     this.rows = [];
     this.r = 0;
+    this.trailers = [];
+    this.mediaItems = [];
+    this.bgTrailerTimer = 0;
+    this.stopBgTrailer = null;
+    this.bgTrailerActive = false;
+    this.bgTrailerMuted = true;
+    this.bgVid = h('video', { class: 'sa-trailer-vid', muted: true, playsInline: true, loop: true });
+    this.bgWrap = h('div', { class: 'sa-trailer-bg' }, this.bgVid);
+    this.trailerMuteBtn = h('button', {
+      class: 'sa-tr-pill-btn',
+      html: `${icon('mute')}<span>${escapeHtml(t('Sound'))}</span>`,
+      onclick: (e) => { e.stopPropagation(); this.toggleBgTrailerMute(); },
+    });
+    this.trailerFullBtn = h('button', {
+      class: 'sa-tr-pill-btn',
+      html: `${icon('play')}<span>${escapeHtml(t('Watch Trailer'))}</span>`,
+      onclick: (e) => { e.stopPropagation(); this.openPrimaryTrailer(); },
+    });
+    this.trailerBar = h('div', { class: 'sa-trailer-bar' }, this.trailerMuteBtn, this.trailerFullBtn);
     this.scroller = h('div', { class: 'sa-scroller' });
     this.hints = h('div', { class: 'st-hints' });
-    renderHints(this.hints, [
-      ['options', 'Options'],
-      ['back', 'Back'],
-    ]);
-    this.el = h('section', { class: 'view storeapp-view' }, this.scroller, this.hints);
+    this.el = h('section', { class: 'view storeapp-view' }, this.bgWrap, this.scroller, this.trailerBar, this.hints);
+    this.updateHints();
     this.el.addEventListener(
       'wheel',
       (e) => {
@@ -1245,6 +1262,113 @@ export class StoreAppView {
     );
     on('games', () => this.active && this.item && this.renderTop());
     on('downloads', () => this.active && this.item && this.renderTop());
+    on('overlay', (count) => {
+      if (!this.active || !this.bgTrailerActive) return;
+      if (count > 0) {
+        this.bgVid.pause();
+        if (!this.bgTrailerMuted) emit('trailer-audio', false);
+      } else if (this.r === 0) {
+        this.bgVid.play().catch(() => {});
+        if (!this.bgTrailerMuted) emit('trailer-audio', true);
+      }
+    });
+  }
+
+  updateHints() {
+    const hasTr = this.trailers.length > 0 && this.r === 0;
+    const list = [];
+    if (hasTr) {
+      if (this.bgTrailerActive) list.push(['x', this.bgTrailerMuted ? 'Sound' : 'Mute']);
+      list.push(['y', 'Trailer']);
+    }
+    list.push(['options', 'Options'], ['back', 'Back']);
+    renderHints(this.hints, list);
+  }
+
+  syncTrailerBar() {
+    const hasTr = this.trailers.length > 0 && this.r === 0;
+    this.trailerBar.classList.toggle('show', hasTr);
+    this.trailerMuteBtn.style.display = this.bgTrailerActive ? '' : 'none';
+    this.trailerMuteBtn.innerHTML = `${icon(this.bgTrailerMuted ? 'mute' : 'volume')}<span>${escapeHtml(t(this.bgTrailerMuted ? 'Sound' : 'Mute'))}</span>`;
+    this.updateHints();
+  }
+
+  clearBgTrailer() {
+    clearTimeout(this.bgTrailerTimer);
+    this.bgTrailerTimer = 0;
+    if (this.stopBgTrailer) {
+      this.stopBgTrailer();
+      this.stopBgTrailer = null;
+    }
+    this.bgTrailerActive = false;
+    this.bgTrailerMuted = true;
+    this.bgWrap.classList.remove('playing');
+    emit('trailer-audio', false);
+    this.syncTrailerBar();
+  }
+
+  scheduleBgTrailer() {
+    this.clearBgTrailer();
+    if (!this.active || !this.trailers.length || document.body.classList.contains('reduce-motion')) {
+      this.syncTrailerBar();
+      return;
+    }
+    const primary = this.trailers[0];
+    this.syncTrailerBar();
+    const myGen = this.gen;
+    this.bgTrailerTimer = setTimeout(() => {
+      if (!this.active || myGen !== this.gen || this.r > 0 || overlayCount() > 0) return;
+      this.stopBgTrailer = attachTrailer(this.bgVid, primary, {
+        background: true,
+        muted: true,
+        onReady: () => {
+          if (!this.active || myGen !== this.gen) return;
+          this.bgTrailerActive = true;
+          this.bgWrap.classList.add('playing');
+          if (this.r > 0 || overlayCount() > 0) this.bgVid.pause();
+          this.syncTrailerBar();
+        },
+        onError: () => {
+          if (myGen !== this.gen) return;
+          if (!this.bgTrailerMuted) emit('trailer-audio', false);
+          this.bgTrailerActive = false;
+          this.bgWrap.classList.remove('playing');
+          this.syncTrailerBar();
+        },
+      });
+    }, 1100);
+  }
+
+  toggleBgTrailerMute() {
+    if (!this.bgTrailerActive) return;
+    this.bgTrailerMuted = !this.bgTrailerMuted;
+    this.bgVid.muted = this.bgTrailerMuted;
+    sfx.move();
+    emit('trailer-audio', !this.bgTrailerMuted && !this.bgVid.paused);
+    this.syncTrailerBar();
+  }
+
+  openMediaAt(idx) {
+    if (!this.mediaItems.length) return;
+    sfx.select();
+    if (this.bgTrailerActive) {
+      this.bgVid.pause();
+      if (!this.bgTrailerMuted) emit('trailer-audio', false);
+    }
+    openStoreMediaViewer(this.mediaItems, idx, {
+      gameName: (this.item && this.item.name) || (this.details && this.details.name) || '',
+      onClose: () => {
+        if (this.active && this.bgTrailerActive && this.r === 0 && overlayCount() === 0) {
+          this.bgVid.play().catch(() => {});
+          if (!this.bgTrailerMuted) emit('trailer-audio', true);
+        }
+      },
+    });
+  }
+
+  openPrimaryTrailer() {
+    if (!this.trailers.length) return;
+    this.openMediaAt(0);
   }
 
   /** Paint at once from the tile's item, then fill in the page's details. */
@@ -1258,6 +1382,8 @@ export class StoreAppView {
     this.epicSlug = this.isEpic ? cleanEpicSlug(item && item.slug) : '';
     this.store3nSlug = this.is3n ? String((item && item.slug) || this.appid.replace(/^store3n:/i, '')).trim().toLowerCase() : '';
     this.details = null;
+    this.trailers = !this.is3n && !this.isXbox && !this.isEpic && item && Array.isArray(item.trailers) ? item.trailers : [];
+    this.clearBgTrailer();
     this.r = 0;
     this.render();
     const my = (this.gen = (this.gen || 0) + 1);
@@ -1272,8 +1398,10 @@ export class StoreAppView {
       if (my !== this.gen || !this.active) return;
       this.details = d;
       if (d.item) this.item = d.item;
+      if (!this.is3n && !this.isXbox && !this.isEpic && Array.isArray(d.trailers)) this.trailers = d.trailers;
       if (!this.item) this.item = { appid: this.appid, productId: this.productId, slug: this.is3n ? this.store3nSlug : this.epicSlug, source: this.is3n ? 'store3n' : this.isXbox ? 'xbox' : this.isEpic ? 'epic' : 'steam', name: d.name || '', art: {}, price: null };
       this.render();
+      if (this.trailers.length) this.scheduleBgTrailer();
       if (!this.is3n && !this.isXbox && !this.isEpic && Array.isArray(d.dlc) && d.dlc.length) {
         const r = await api.storeItems(d.dlc.slice(0, 24).map(String), lang()).catch(() => null);
         if (my !== this.gen || !this.active || !r || !r.items || !r.items.length) return;
@@ -1424,14 +1552,38 @@ export class StoreAppView {
     };
 
     const shots = (it && it.screenshots) || [];
-    if (shots.length) {
+    const trailers = this.trailers || [];
+    this.mediaItems = [
+      ...trailers.map((tr) => ({ type: 'trailer', trailer: tr })),
+      ...shots.map((s) => ({ type: 'screenshot', shot: s })),
+    ];
+    if (this.mediaItems.length) {
+      const mediaTitle = trailers.length ? 'Media' : 'Screenshots';
+      const fallbackThumb = (shots[0] && shots[0].thumb) || (it && it.art && (it.art.hero || it.art.header)) || '';
       section(
-        'Screenshots',
+        mediaTitle,
         'media',
-        shots.map((s) => h('button', { class: 'sa-shot fx', tabindex: -1 }, remoteImg(s.thumb, s.full))),
+        this.mediaItems.map((m) => {
+          if (m.type === 'trailer') {
+            return h(
+              'button',
+              { class: 'sa-shot sa-trailer-card fx', tabindex: -1 },
+              remoteImg(m.trailer.thumb || fallbackThumb, fallbackThumb),
+              h('span', { class: 'sa-tr-scrim' }),
+              h('span', { class: 'sa-tr-play', html: icon('play') }),
+              h('span', { class: 'sa-tr-badge', text: t('Trailer') }),
+              h('span', { class: 'sa-tr-name', text: m.trailer.name || t('Trailer') })
+            );
+          }
+          return h('button', { class: 'sa-shot fx', tabindex: -1 }, remoteImg(m.shot.thumb, m.shot.full));
+        }),
         (i) => {
-          sfx.select();
-          screenshotViewer(shots, i);
+          if (!trailers.length) {
+            sfx.select();
+            screenshotViewer(shots, i);
+          } else {
+            this.openMediaAt(i);
+          }
         }
       );
     }
@@ -1536,6 +1688,16 @@ export class StoreAppView {
     this.scroller.style.transform = y ? `translateY(${-y}px)` : '';
     this.el.classList.toggle('st-deep', r > 0);
     heroBg.deep(r > 0);
+    if (this.bgTrailerActive) {
+      if (r > 0) {
+        this.bgVid.pause();
+        if (!this.bgTrailerMuted) emit('trailer-audio', false);
+      } else if (overlayCount() === 0) {
+        this.bgVid.play().catch(() => {});
+        if (!this.bgTrailerMuted) emit('trailer-audio', true);
+      }
+    }
+    this.syncTrailerBar();
   }
 
   options(anchor) {
@@ -1549,6 +1711,7 @@ export class StoreAppView {
       anchor,
       wide: true,
       items: [
+        this.trailers.length ? { label: 'Watch Trailer', icon: 'play', run: () => this.openPrimaryTrailer() } : null,
         this.is3n
           ? { label: 'Link Local Executable…', icon: 'folder', run: () => linkStore3nLocal(it || { appid: this.appid, slug: this.store3nSlug, name: '' }) }
           : null,
@@ -1597,6 +1760,14 @@ export class StoreAppView {
       else row.onPick(row.nav.index, el);
       return true;
     }
+    if (action === 'x' && this.r === 0 && this.bgTrailerActive) {
+      this.toggleBgTrailerMute();
+      return true;
+    }
+    if (action === 'y' && this.r === 0 && this.trailers.length) {
+      this.openPrimaryTrailer();
+      return true;
+    }
     if (action === 'options') {
       this.options(row.nav.current);
       return true;
@@ -1611,6 +1782,7 @@ export class StoreAppView {
       this.focusRow(this.r, null, true);
       const it = this.item;
       if (it) heroBg.set(heroOf(it), { still: true });
+      if (this.trailers.length) this.scheduleBgTrailer();
       return;
     }
     this.dlc = null;
@@ -1621,6 +1793,7 @@ export class StoreAppView {
   hide() {
     this.active = false;
     this.gen = (this.gen || 0) + 1;
+    this.clearBgTrailer();
     heroBg.deep(false);
   }
 }

@@ -164,7 +164,7 @@ async fn ipc(app: tauri::AppHandle, webview: tauri::Webview, channel: String, ar
     let mut args = args;
     let from = webview.label().to_string();
     let network = channel.starts_with("network:");
-    if network && (from != "main" || !webview.url().is_ok_and(|url| stay_in_app(&url))) {
+    if (network || channel.starts_with("web:")) && (from != "main" || !webview.url().is_ok_and(|url| stay_in_app(&url))) {
         return Err("Only available from launcher settings.".into());
     }
     // SSIDs and passphrases are literal data, including any URL-like strings.

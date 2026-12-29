@@ -21,6 +21,7 @@ import { SettingsView } from './views/settings.js';
 import { HubView } from './views/hub.js';
 import { DownloadsView } from './views/downloads.js';
 import { notesFor } from './patchnotes.js';
+import { openBrowser } from './ui/browser.js';
 import { QuickMenu } from './views/quickmenu.js';
 import { openSearch } from './views/search.js';
 import { GalleryView } from './views/gallery.js';
@@ -159,6 +160,11 @@ const INTRO = 2;
 
 // Another app is playing media (Spotify, a video…): the menu and theme music wait.
 let otherMedia = false;
+let trailerAudio = false;
+on('trailer-audio', (playing) => {
+  trailerAudio = playing;
+  updateAmbient();
+});
 let mediaTimer = null;
 
 async function startBootMusic(scene = 'boot') {
@@ -197,8 +203,8 @@ function updateAmbient() {
   const own = bootMusic && !ambientReady && ps5BootMusic();
   const want = focused && (!!s.ambient || own);
   // A game's theme music plays instead of the menu music (see thememusic.js), on Home only.
-  setAmbient(want && !otherMedia && !themeActive(), (s.ambientVolume ?? 35) / 100);
-  setThemeConditions({ ready: ambientReady, otherMedia });
+  setAmbient(want && !otherMedia && !trailerAudio && !themeActive(), (s.ambientVolume ?? 35) / 100);
+  setThemeConditions({ ready: ambientReady, otherMedia: otherMedia || trailerAudio });
   // Watch Windows media sessions only while either music would play.
   const watch = focused && (!!s.ambient || own || s.themeMusic === true);
   if (watch && !mediaTimer) {
@@ -382,6 +388,7 @@ async function main() {
   on('open-store', (p) => p && p.appid && router.open('storeapp', { appid: String(p.appid) }));
   on('open-downloads', (p) => router.open('downloads', p || {}));
   quick = new QuickMenu(router);
+  api.on('browser:open', (p) => p && p.url && openBrowser(p.url, p));
   router.quick = quick;
 
   setHandler((action, meta) => {

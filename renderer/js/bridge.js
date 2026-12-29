@@ -260,6 +260,7 @@
     openExternal: 'app:openExternal',
     windowAction: 'window:action',
     clipboardText: 'clipboard:text',
+    clipboardWrite: 'clipboard:write',
     displayProject: 'display:project',
     moveGameDrive: 'game:moveDrive',
     perfHitch: 'perf:hitch',
@@ -271,7 +272,7 @@
     debugOpenFolder: 'debug:openFolder',
   };
 
-  const EVENTS = ['library:changed', 'scan:progress', 'notify', 'game:exited', 'game:running', 'cloud:running', 'window:state', 'settings:changed', 'discord:state', 'steamfriends:state', 'achievements:changed', 'update:state', 'ytdlp:state', 'legendary:state', 'xbox:state', 'xbox:device', 'theme:fetch', 'navigate', 'pad:action', 'pad:stick', 'overlay:open', 'overlay:close', 'overlay:hidden', 'overlay:cover', 'overlay:reveal', 'overlay:toast', 'game:started', 'discord:message', 'discord:chat', 'passthrough:state', 'dualsense:state', 'storage:changed', 'capture:state', 'capture:saved', 'app:sleep', 'downloads:state', 'debug:sample'];
+  const EVENTS = ['library:changed', 'scan:progress', 'notify', 'game:exited', 'game:running', 'cloud:running', 'window:state', 'settings:changed', 'discord:state', 'browser:open', 'steamfriends:state', 'achievements:changed', 'update:state', 'ytdlp:state', 'legendary:state', 'xbox:state', 'xbox:device', 'theme:fetch', 'navigate', 'pad:action', 'pad:stick', 'overlay:open', 'overlay:close', 'overlay:hidden', 'overlay:cover', 'overlay:reveal', 'overlay:toast', 'game:started', 'discord:message', 'discord:chat', 'passthrough:state', 'dualsense:state', 'storage:changed', 'capture:state', 'capture:saved', 'app:sleep', 'downloads:state', 'debug:sample'];
 
   // Answers that are raw bytes (theme music audio): an ArrayBuffer, or null.
   const BINARY = new Set(['theme:audio', 'theme:trackAudio']);
@@ -457,7 +458,7 @@
     const el = webs.get(p.id);
     if (!el) return;
     if (p.url) el._url = p.url;
-    if (p.type === 'url') return;
+    if (p.title !== undefined) el._title = p.title;
     if (p.type === 'close') el._gone = true;
     if (p.type === 'dom-ready') {
       el._live = true;
@@ -465,7 +466,7 @@
       el._lastCursorKey = null;
     }
     const ev = new Event(p.type);
-    Object.assign(ev, { isMainFrame: p.isMainFrame !== false, isInPlace: !!p.isInPlace, url: p.url || '' });
+    Object.assign(ev, { isMainFrame: p.isMainFrame !== false, isInPlace: !!p.isInPlace, url: p.url || '', title: p.title || '' });
     el.dispatchEvent(ev);
   });
 
@@ -488,6 +489,9 @@
       el._gone = false;
       return webCall('navigate', { id, url });
     };
+    el.reload = () => webCall('reload', { id });
+    el.goBack = () => webCall('back', { id });
+    el.goForward = () => webCall('forward', { id });
     el.getURL = () => {
       if (el._gone || !el._made) throw new Error('The page is gone.');
       return el._url;

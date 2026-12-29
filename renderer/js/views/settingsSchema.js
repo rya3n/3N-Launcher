@@ -6,6 +6,7 @@
 import { api, state, refreshInfo, pushNotification, setSetting, isInstalled } from '../state.js';
 import { fmtBytes, escapeHtml } from '../util.js';
 import { confirmDialog, optionsMenu, infoDialog } from '../ui/dialogs.js';
+import { openBrowser } from '../ui/browser.js';
 import { update, loadUpdate, checkUpdate, downloadUpdate, installUpdate, updateStatus } from '../updates.js';
 import { ytdlp, loadYtdlp } from '../thememusic.js';
 import { epicItems, loadEpic } from '../epic.js';
@@ -204,7 +205,7 @@ function discordItems() {
     else if (st.status === 'connecting' || st.status === 'authorizing') items.push({ type: 'action', icon: 'party', label: 'Connecting…', disabled: true });
     else items.push({ type: 'action', icon: 'link', label: st.authorized ? 'Reconnect to Discord' : 'Connect to Discord', run: () => discordConnect() });
   }
-  items.push({ type: 'action', icon: 'external', label: 'Open Discord Developer Portal', run: () => api.openExternal('https://discord.com/developers/applications') });
+  items.push({ type: 'action', icon: 'external', label: 'Open Discord Developer Portal', run: () => openBrowser('https://discord.com/developers/applications', { title: 'Discord Developer Portal' }) });
   if (st && st.configured) {
     items.push({
       type: 'action',
@@ -394,7 +395,7 @@ function steamFriendsItems() {
       set: (v) => (v ? setFriendsKey({ key: v }) : null),
     },
     { type: 'action', icon: 'edit', label: 'Paste Key from Clipboard', run: () => setFriendsKey({ fromClipboard: true }) },
-    { type: 'action', icon: 'external', label: 'Open the Steam API Key Page', run: () => api.openExternal('https://steamcommunity.com/dev/apikey') },
+    { type: 'action', icon: 'external', label: 'Open the Steam API Key Page', run: () => openBrowser('https://steamcommunity.com/dev/apikey', { title: 'Steam Web API Key' }) },
   ];
   if (st && st.configured) {
     items.push(
@@ -510,7 +511,7 @@ function achievementItems() {
       get: () => (raInfo.hasKey ? 'saved-secret' : ''),
       set: (v) => (v ? saveRa({ key: v }) : null),
     },
-    { type: 'action', icon: 'external', label: 'Open RetroAchievements Settings', run: () => api.openExternal('https://retroachievements.org/settings') },
+    { type: 'action', icon: 'external', label: 'Open RetroAchievements Settings', run: () => openBrowser('https://retroachievements.org/settings', { title: 'RetroAchievements Settings' }) },
   ];
   if (raInfo.hasKey) {
     items.push({
@@ -892,7 +893,7 @@ function capturesCategory() {
             { type: 'info', label: 'OBS Studio', value: st.value, valueClass: st.cls },
           ];
           if (state.capture && state.capture.installed === false) {
-            items.push({ type: 'action', icon: 'external', label: 'Download OBS Studio', run: () => api.openExternal('https://obsproject.com/download') });
+            items.push({ type: 'action', icon: 'external', label: 'Download OBS Studio', run: () => openBrowser('https://obsproject.com/download', { title: 'OBS Studio' }) });
           }
           items.push(
             {
@@ -1158,7 +1159,7 @@ export function buildSchema(router) {
               placeholder: 'Paste or type your key',
               after: async (v) => (await import('../ui/sgdbkey.js')).sgdbKeyEntered(v),
             },
-            { type: 'action', label: 'Get a SteamGridDB API Key', icon: 'external', run: () => api.openExternal('https://www.steamgriddb.com/profile/preferences/api') },
+            { type: 'action', label: 'Get a SteamGridDB API Key', icon: 'external', run: () => openBrowser('https://www.steamgriddb.com/profile/preferences/api', { title: 'SteamGridDB API Key' }) },
             {
               type: 'action',
               label: 'Re-download All Artwork',
@@ -1685,14 +1686,14 @@ export function buildSchema(router) {
               label: 'Star on GitHub',
               value: 'github.com/rya3n/3N-Launcher',
               desc: '3N Launcher is free and open source. Leaving a star on GitHub helps others find it.',
-              run: () => api.openExternal('https://github.com/rya3n/3N-Launcher'),
+              run: () => openBrowser('https://github.com/rya3n/3N-Launcher', { title: '3N Launcher' }),
             },
             {
               type: 'action',
               icon: 'external',
               label: 'Report a Bug or Request a Feature',
               desc: 'Open GitHub Issues in your browser.',
-              run: () => api.openExternal('https://github.com/rya3n/3N-Launcher/issues'),
+              run: () => openBrowser('https://github.com/rya3n/3N-Launcher/issues', { title: 'GitHub Issues' }),
             },
           ],
         },
