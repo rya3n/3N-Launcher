@@ -52,8 +52,8 @@ fn kind_of(partition: &str) -> Option<Kind> {
         "persist:discord" => Some(Kind { start: Regex::new(r"(?i)^https://discord\.com/developers/").unwrap(), hosts: Regex::new(r"(?i)^(?:www\.)?discord\.com$").unwrap() }),
         // General PS5-style built-in browser for web settings/auth links (HTTPS + loopback OAuth callback).
         "persist:browser" => Some(Kind {
-            start: Regex::new(r"(?i)^https://").unwrap(),
-            hosts: Regex::new(r"(?i)^[a-z0-9.-]+$").unwrap(),
+            start: Regex::new(r"(?i)^(?:https://|http://127\.0\.0\.1(?::\d+)?(?:/|$))").unwrap(),
+            hosts: Regex::new(r"(?i)^(?:localhost|127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)$").unwrap(),
         }),
         _ => None,
     }
@@ -72,6 +72,7 @@ fn allowed(hosts: &Regex, url: &str) -> bool {
 
 struct Guest {
     container: HWND,
+    hosts: Regex,
     controller: Option<ICoreWebView2Controller>,
     core: Option<ICoreWebView2>,
     url: String,
@@ -191,7 +192,7 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
     let partition = a["partition"].as_str().unwrap_or("").to_string();
     // will-attach-webview: only the known pages, starting where they should.
     let Some(kind) = kind_of(&partition) else { return Ok(json!(false)) };
-    if !kind.start.is_match(&src) {
+    if !kind.start.is_match(&src) || !allowed(&kind.hosts, &src) {
         return Ok(json!(false));
     }
     let main = app.get_webview_window("main").ok_or("no window")?;
@@ -220,8 +221,10 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
         let Ok(container) = CreateWindowExW(WINDOW_EX_STYLE(0), container_class(), PCWSTR::null(), WS_CHILD | WS_CLIPCHILDREN | WS_CLIPSIBLINGS, rect.0, rect.1, rect.2.max(1), rect.3.max(1), Some(parent), None, None, None) else {
             return;
         };
+        let hosts = kind.hosts;
+        let guest_hosts = hosts.clone();
         GUESTS.with(|g| {
-            if let Some(old) = g.borrow_mut().insert(id, Guest { container, controller: None, core: None, url: src.clone(), rect, radius, visible, pending: Vec::new() }) {
+            if let Some(old) = g.borrow_mut().insert(id, Guest { container, hosts: guest_hosts, controller: None, core: None, url: src.clone(), rect, radius, visible, pending: Vec::new() }) {
                 if let Some(c) = old.controller {
                     let _ = c.Close();
                 }
@@ -229,13 +232,28 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
             }
         });
         with_guest(id, |g| place(g));
-        let hosts = kind.hosts;
         let handler = CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |err, controller| {
+            let drop_guest = || {
+                if let Some(old) = GUESTS.with(|g| g.borrow_mut().remove(&id)) {
+                    if let Some(c) = old.controller {
+                        let _ = c.Close();
+                    }
+                    let _ = DestroyWindow(old.container);
+                }
+            };
             if err.is_err() {
+                drop_guest();
                 return Ok(());
             }
-            let Some(controller) = controller else { return Ok(()) };
-            let Ok(core) = controller.CoreWebView2() else { return Ok(()) };
+            let Some(controller) = controller else {
+                drop_guest();
+                return Ok(());
+            };
+            let Ok(core) = controller.CoreWebView2() else {
+                let _ = controller.Close();
+                drop_guest();
+                return Ok(());
+            };
             // Gone already (the setup moved on while it was being made).
             if GUESTS.with(|g| !g.borrow().contains_key(&id)) {
                 let _ = controller.Close();
@@ -264,8 +282,13 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
             }
             env10.CreateCoreWebView2ControllerWithOptions(container, &opts, &handler)
         })();
-        if made.is_err() {
-            let _ = env.CreateCoreWebView2Controller(container, &handler);
+        if made.is_err() && env.CreateCoreWebView2Controller(container, &handler).is_err() {
+            if let Some(old) = GUESTS.with(|g| g.borrow_mut().remove(&id)) {
+                if let Some(c) = old.controller {
+                    let _ = c.Close();
+                }
+                let _ = DestroyWindow(old.container);
+            }
         }
     })
     .await?;
@@ -470,6 +493,10 @@ pub async fn destroy(app: &AppHandle, id: u32) -> Result<Value, String> {
 
 pub async fn navigate(app: &AppHandle, id: u32, url: String) -> Result<Value, String> {
     on_ui(app, move || {
+        let ok = with_guest(id, |g| allowed(&g.hosts, &url)).unwrap_or(false);
+        if !ok {
+            return;
+        }
         when_ready(id, move |_, core| unsafe {
             let _ = core.Navigate(&HSTRING::from(url.as_str()));
         });
@@ -513,7 +540,7 @@ pub async fn history_nav(app: &AppHandle, id: u32, forward: bool) -> Result<Valu
         });
     })
     .await?;
-    Ok(json!(rx.await.unwrap_or(false)))
+    Ok(json!(tokio::time::timeout(std::time::Duration::from_secs(5), rx).await.ok().and_then(|r| r.ok()).unwrap_or(false)))
 }
 
 /// executeJavaScript: the script's value (JSON).
@@ -683,4 +710,28 @@ pub async fn dispatch(app: &AppHandle, op: &str, a: Value) -> Result<Value, Stri
 #[allow(dead_code)]
 fn _unused() -> LRESULT {
     LRESULT(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_partition_allows_only_https_and_loopback_http() {
+        let kind = kind_of("persist:browser").expect("persist:browser kind");
+        assert!(kind_of("persist:unknown").is_none());
+        assert!(allowed(&kind.hosts, "https://github.com/rya3n/3N-Launcher"));
+        assert!(allowed(&kind.hosts, "https://www.steamgriddb.com/profile/preferences/api"));
+        assert!(allowed(&kind.hosts, "http://127.0.0.1:8080/callback"));
+        assert!(kind.start.is_match("https://github.com/rya3n/3N-Launcher"));
+        assert!(kind.start.is_match("http://127.0.0.1:8080/callback"));
+        assert!(!allowed(&kind.hosts, "http://example.com/"));
+        assert!(!allowed(&kind.hosts, "javascript:alert(1)"));
+        assert!(!allowed(&kind.hosts, "file:///C:/Windows/win.ini"));
+        assert!(!allowed(&kind.hosts, "data:text/html,hi"));
+        assert!(!allowed(&kind.hosts, "https://./"));
+        assert!(!allowed(&kind.hosts, "https://../"));
+        assert!(!kind.start.is_match("http://example.com/"));
+        assert!(!kind.start.is_match("javascript:alert(1)"));
+    }
 }

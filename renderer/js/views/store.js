@@ -1263,13 +1263,18 @@ export class StoreAppView {
     on('games', () => this.active && this.item && this.renderTop());
     on('downloads', () => this.active && this.item && this.renderTop());
     on('overlay', (count) => {
-      if (!this.active || !this.bgTrailerActive) return;
+      if (!this.active) return;
       if (count > 0) {
+        if (!this.bgTrailerActive) return;
         this.bgVid.pause();
         if (!this.bgTrailerMuted) emit('trailer-audio', false);
       } else if (this.r === 0) {
-        this.bgVid.play().catch(() => {});
-        if (!this.bgTrailerMuted) emit('trailer-audio', true);
+        if (this.bgTrailerActive) {
+          this.bgVid.play().catch(() => {});
+          if (!this.bgTrailerMuted) emit('trailer-audio', true);
+        } else if (!this.stopBgTrailer && !this.bgTrailerTimer && this.trailers.length) {
+          this.scheduleBgTrailer();
+        }
       }
     });
   }
@@ -1317,6 +1322,7 @@ export class StoreAppView {
     this.syncTrailerBar();
     const myGen = this.gen;
     this.bgTrailerTimer = setTimeout(() => {
+      this.bgTrailerTimer = 0;
       if (!this.active || myGen !== this.gen || this.r > 0 || overlayCount() > 0) return;
       this.stopBgTrailer = attachTrailer(this.bgVid, primary, {
         background: true,
@@ -1696,6 +1702,8 @@ export class StoreAppView {
         this.bgVid.play().catch(() => {});
         if (!this.bgTrailerMuted) emit('trailer-audio', true);
       }
+    } else if (r === 0 && overlayCount() === 0 && !this.stopBgTrailer && !this.bgTrailerTimer && this.trailers.length) {
+      this.scheduleBgTrailer();
     }
     this.syncTrailerBar();
   }

@@ -12,10 +12,15 @@ import { mountOverlay } from './overlay.js';
 import { renderHints } from './glyphs.js';
 import { t } from '../i18n.js';
 
-function trustedMedia(url) {
+export function trustedMedia(url) {
   try {
     const u = new URL(url);
-    return u.protocol === 'https:' && !u.port && /(^|\.)(steamstatic\.com|steamcontent\.com|steamcdn-a\.akamaihd\.net|cdn\.akamai\.steamstatic\.com|steampowered\.com)$/.test(u.hostname);
+    return (
+      u.protocol === 'https:' &&
+      !u.port &&
+      (u.hostname === 'steamcdn-a.akamaihd.net' ||
+        /^[^.]+\.(?:[^.]+\.)*(?:steamstatic\.com|steamcontent\.com|steampowered\.com)$/.test(u.hostname))
+    );
   } catch { return false; }
 }
 
@@ -48,7 +53,7 @@ function resolveUrl(rel, base) {
   }
 }
 
-function parseMediaPlaylist(text, baseUrl) {
+export function parseMediaPlaylist(text, baseUrl) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   let initUrl = null;
   const segments = [];
@@ -70,7 +75,7 @@ function parseMediaPlaylist(text, baseUrl) {
   return { initUrl, segments, total };
 }
 
-function pickMasterStreams(text, baseUrl) {
+export function pickMasterStreams(text, baseUrl) {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const audios = [];
   const videos = [];
@@ -165,8 +170,14 @@ function attachHlsFmp4(videoEl, masterUrl, { mutedOnly = false, onFail = () => {
 
   const waitUpdate = (sb) =>
     new Promise((resolve) => {
-      if (!sb.updating) return resolve();
-      sb.addEventListener('updateend', () => resolve(), { once: true });
+      if (dead || signal.aborted || !sb.updating) return resolve();
+      const done = () => {
+        sb.removeEventListener('updateend', done);
+        signal.removeEventListener('abort', done);
+        resolve();
+      };
+      sb.addEventListener('updateend', done, { once: true });
+      signal.addEventListener('abort', done, { once: true });
     });
 
   const appendBuf = async (sb, data) => {

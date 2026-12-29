@@ -114,8 +114,11 @@ fn str_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 }
 
 fn https_url(s: &str) -> String {
-    if let Some(rest) = s.strip_prefix("http://") {
-        format!("https://{rest}")
+    let s = s.trim();
+    if s.len() >= 7 && s[..7].eq_ignore_ascii_case("http://") {
+        format!("https://{}", &s[7..])
+    } else if s.starts_with("//") {
+        format!("https:{s}")
     } else {
         s.to_string()
     }
@@ -123,7 +126,10 @@ fn https_url(s: &str) -> String {
 
 fn resolve_trailer_url(fmt: &str, filename: &str) -> String {
     let f = filename.trim();
-    if f.starts_with("https://") || f.starts_with("http://") {
+    if (f.len() >= 8 && f[..8].eq_ignore_ascii_case("https://"))
+        || (f.len() >= 7 && f[..7].eq_ignore_ascii_case("http://"))
+        || f.starts_with("//")
+    {
         return https_url(f);
     }
     let raw = if fmt.contains("${FILENAME}") {
@@ -133,7 +139,10 @@ fn resolve_trailer_url(fmt: &str, filename: &str) -> String {
     } else {
         f.to_string()
     };
-    if raw.starts_with("https://") || raw.starts_with("http://") {
+    if (raw.len() >= 8 && raw[..8].eq_ignore_ascii_case("https://"))
+        || (raw.len() >= 7 && raw[..7].eq_ignore_ascii_case("http://"))
+        || raw.starts_with("//")
+    {
         https_url(&raw)
     } else if raw.starts_with("store_trailers/") {
         format!("https://video.akamai.steamstatic.com/{raw}")
@@ -146,7 +155,10 @@ fn resolve_trailer_url(fmt: &str, filename: &str) -> String {
 
 fn resolve_adaptive_url(cdn_path: &str) -> String {
     let p = cdn_path.trim();
-    if p.starts_with("https://") || p.starts_with("http://") {
+    if (p.len() >= 8 && p[..8].eq_ignore_ascii_case("https://"))
+        || (p.len() >= 7 && p[..7].eq_ignore_ascii_case("http://"))
+        || p.starts_with("//")
+    {
         https_url(p)
     } else if p.starts_with("store_trailers/") {
         format!("https://video.akamai.steamstatic.com/{p}")
@@ -266,7 +278,10 @@ fn merge_trailers(mut primary: Vec<Value>, extra: Vec<Value>) -> Vec<Value> {
             let pid = p["id"].as_str().unwrap_or("");
             let pname = p["name"].as_str().unwrap_or("");
             (!tid.is_empty() && !pid.is_empty() && pid == tid)
-                || (!tname.is_empty() && pname.eq_ignore_ascii_case(tname))
+                || ((tid.is_empty() || pid.is_empty())
+                    && !tname.is_empty()
+                    && !tname.eq_ignore_ascii_case("trailer")
+                    && pname.eq_ignore_ascii_case(tname))
         });
         if let Some(p) = existing {
             for k in ["thumb", "mp4", "mp4_480", "webm", "webm_480", "micro", "hls"] {
@@ -654,5 +669,38 @@ mod tests {
         assert_eq!(merged.len(), 2);
         assert_eq!(merged[0]["micro"], "https://video.akamai.steamstatic.com/micro.mp4");
         assert_eq!(merged[0]["hls"], "https://video.akamai.steamstatic.com/hls.m3u8");
+    }
+
+    #[test]
+    fn trailer_helpers_handle_partial_empty_and_distinct_default_names() {
+        assert_eq!(https_url("HTTP://video.akamai.steamstatic.com/a.mp4"), "https://video.akamai.steamstatic.com/a.mp4");
+        assert_eq!(https_url("//cdn.akamai.steamstatic.com/b.jpg"), "https://cdn.akamai.steamstatic.com/b.jpg");
+        assert!(parse_browse_trailers(&json!({})).is_empty());
+        assert!(parse_appdetails_movies(&json!({ "movies": [{ "id": 1, "name": "Empty" }] })).is_empty());
+
+        let browse = json!({
+            "trailers": {
+                "highlights": [
+                    {
+                        "trailer_id": 100,
+                        "trailer_url_format": "store_trailers/100/${FILENAME}",
+                        "screenshot_full": "thumb.jpg",
+                        "microtrailer": [{ "filename": "micro.mp4", "type": "video/mp4" }],
+                        "adaptive_trailers": [{ "encoding": "hls_h264", "cdn_path": "100/hls.m3u8" }]
+                    },
+                    {
+                        "trailer_id": 200,
+                        "trailer_max": [{ "filename": "//video.akamai.steamstatic.com/t200.mp4", "type": "video/mp4" }]
+                    }
+                ]
+            }
+        });
+        let parsed = parse_browse_trailers(&browse);
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0]["hls"], "https://video.akamai.steamstatic.com/store_trailers/100/hls.m3u8");
+        assert_eq!(parsed[1]["mp4"], "https://video.akamai.steamstatic.com/t200.mp4");
+
+        let merged = merge_trailers(vec![parsed[0].clone()], vec![parsed[1].clone()]);
+        assert_eq!(merged.len(), 2);
     }
 }

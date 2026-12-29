@@ -25,10 +25,12 @@ let activeBrowser = null;
  * Non-HTTP(S) schemes (ms-settings:, steam:, com.epicgames.launcher:) go
  * straight to Windows' shell handler.
  */
+const canEmbed = (u) => /^https:\/\//i.test(u) || /^http:\/\/127\.0\.0\.1(?::\d+)?(?:\/|$)/i.test(u);
+
 export function openBrowser(url, { title = '', autoCloseOn = '' } = {}) {
   const raw = String(url || '').trim();
   if (!raw) return Promise.resolve();
-  if (!/^https?:\/\//i.test(raw)) {
+  if (!canEmbed(raw)) {
     return api.openExternal(raw).catch(() => {});
   }
   if (activeBrowser) {
@@ -327,7 +329,6 @@ export function openBrowser(url, { title = '', autoCloseOn = '' } = {}) {
     if (activeBrowser?.root === root) activeBrowser = null;
     setTimeout(() => {
       web.remove();
-      web.disposeGuest?.();
       overlayLight.release(root);
     }, 240);
     resolveDone();

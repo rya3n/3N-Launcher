@@ -1004,6 +1004,7 @@ export function screenshotViewer(shots, index = 0) {
   let seq = 0;
   let spinTimer = 0;
   const img = h('img', { class: 'viewer-img', alt: '' });
+  img.onerror = () => img.classList.remove('in');
   const spin = h('div', { class: 'viewer-spin' });
   const counter = h('div', { class: 'viewer-count' });
   const hints = h('div', { class: 'viewer-hints' });

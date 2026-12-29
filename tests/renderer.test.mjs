@@ -468,3 +468,44 @@ test('Night Light treats unavailable and legacy replies as unknown and offers on
   window.api.getNightLight = async () => { throw Error('helper unavailable'); };
   assert.equal(await loadNightLight(), null);
 });
+
+test('trailer helpers match CSP hosts and parse HLS master and media playlists', async () => {
+  stubViews();
+  const { trustedMedia, parseMediaPlaylist, pickMasterStreams } = await import('../renderer/js/ui/trailers.js');
+  assert.equal(trustedMedia('https://video.akamai.steamstatic.com/store_trailers/1/movie.mp4'), true);
+  assert.equal(trustedMedia('https://shared.steamcontent.com/trailer/init.mp4'), true);
+  assert.equal(trustedMedia('https://video.steampowered.com/hls/master.m3u8'), true);
+  assert.equal(trustedMedia('https://steamcdn-a.akamaihd.net/steam/apps/1/movie.webm'), true);
+  assert.equal(trustedMedia('http://video.akamai.steamstatic.com/store_trailers/1/movie.mp4'), false);
+  assert.equal(trustedMedia('https://video.akamai.steamstatic.com:8443/movie.mp4'), false);
+  assert.equal(trustedMedia('https://steamstatic.com/movie.mp4'), false);
+  assert.equal(trustedMedia('https://evil.example.com/steamstatic.com/movie.mp4'), false);
+  assert.equal(trustedMedia('https://other.akamaihd.net/movie.mp4'), false);
+
+  const base = 'https://video.akamai.steamstatic.com/store_trailers/42/hls_h264/master.m3u8';
+  const master = [
+    '#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",DEFAULT=YES,URI="audio/en.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080,CODECS="avc1.640028,mp4a.40.2",AUDIO="aud"',
+    'video/1080p.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=3840x2160,CODECS="avc1.640033,mp4a.40.2",AUDIO="aud"',
+    'video/2160p.m3u8',
+  ].join('\n');
+  const picked = pickMasterStreams(master, base);
+  assert.equal(picked.video.height, 1080);
+  assert.equal(picked.video.url, 'https://video.akamai.steamstatic.com/store_trailers/42/hls_h264/video/1080p.m3u8');
+  assert.equal(picked.audio.url, 'https://video.akamai.steamstatic.com/store_trailers/42/hls_h264/audio/en.m3u8');
+
+  const pl = parseMediaPlaylist([
+    '#EXTM3U',
+    '#EXT-X-MAP:URI="init.mp4"',
+    '#EXTINF:2.5,',
+    'seg0.m4s',
+    '#EXTINF:3.0,',
+    'seg1.m4s',
+  ].join('\n'), picked.video.url);
+  assert.equal(pl.initUrl, 'https://video.akamai.steamstatic.com/store_trailers/42/hls_h264/video/init.mp4');
+  assert.equal(pl.segments.length, 2);
+  assert.equal(pl.segments[1].start, 2.5);
+  assert.equal(pl.total, 5.5);
+});

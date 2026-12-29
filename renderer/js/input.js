@@ -28,7 +28,7 @@ const KEYS = {
   PageDown: 'r1',
 };
 // Letter shortcuts only when no text field has focus.
-const LETTER_KEYS = { o: 'options', q: 'l1', e: 'r1', x: 'x', y: 'y', f: 'y', '/': 'search', s: 'search' };
+const LETTER_KEYS = { o: 'options', q: 'l1', e: 'r1', x: 'x', y: 'y', f: 'y', '/': 'search', s: 'search', '-': 'l3', '=': 'r3', '+': 'r3' };
 
 const BUTTONS = {
   0: 'confirm',
@@ -207,7 +207,7 @@ window.addEventListener(
     if (!action) return;
     e.preventDefault();
     setDevice('keyboard');
-    handler(action, { source: 'keyboard', repeat: e.repeat });
+    handler(action, { source: 'keyboard', repeat: e.repeat, key: e.key });
   },
   true
 );
