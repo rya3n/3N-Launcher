@@ -93,13 +93,18 @@ function publish(open) {
 
 export function parkYouTube() {
   if (!session || session.parked) return;
-  const { web, ctl } = session;
-  session.parked = true;
+  const cur = session;
+  const { web, ctl } = cur;
+  cur.parked = true;
   web.blur();
   ctl.suspend();
   emit('trailer-audio', false);
-  Promise.resolve(pausePlayer(web)).finally(() => {
-    if (session && session.web === web && session.parked) web.setParked?.(true);
+  cur.parkChain = cur.parkChain.then(async () => {
+    if (session !== cur || !cur.parked) return;
+    await Promise.race([pausePlayer(web), new Promise((r) => setTimeout(r, 500))]);
+    if (session === cur && cur.parked) {
+      await web.setParked?.(true);
+    }
   });
 }
 
@@ -132,9 +137,11 @@ export function openYouTube() {
       cur.parked = false;
       cur.ctl.resume();
       emit('trailer-audio', true);
-      Promise.resolve(cur.web.setParked?.(false)).finally(() => {
+      cur.parkChain = cur.parkChain.then(async () => {
+        if (session !== cur || cur.parked) return;
+        await cur.web.setParked?.(false);
         if (session === cur && !cur.parked && cur.web._ready) {
-          cur.web.executeJavaScript('window.__psglResume?.()').catch(() => {});
+          await cur.web.executeJavaScript('window.__psglResume?.()').catch(() => {});
         }
       });
     }
@@ -186,7 +193,7 @@ export function openYouTube() {
     session = null;
     publish(false);
   } });
-  session = { ctl, web, parked: false };
+  session = { ctl, web, parked: false, parkChain: Promise.resolve() };
   publish(true);
   web.addEventListener('filter-unavailable', () => {
     warningUntil = performance.now() + 2600;

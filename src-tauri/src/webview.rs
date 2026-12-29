@@ -87,6 +87,7 @@ struct Guest {
     rect: (i32, i32, i32, i32),
     radius: i32,
     visible: bool,
+    suspended: bool,
     pending: Vec<Box<dyn FnOnce(&ICoreWebView2Controller, &ICoreWebView2)>>,
 }
 
@@ -253,7 +254,7 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
         let hosts = kind.hosts;
         let guest_hosts = hosts.clone();
         GUESTS.with(|g| {
-            if let Some(old) = g.borrow_mut().insert(id, Guest { container, hosts: guest_hosts, controller: None, core: None, url: src.clone(), rect, radius, visible, pending: Vec::new() }) {
+            if let Some(old) = g.borrow_mut().insert(id, Guest { container, hosts: guest_hosts, controller: None, core: None, url: src.clone(), rect, radius, visible, suspended: false, pending: Vec::new() }) {
                 if let Some(c) = old.controller {
                     let _ = c.Close();
                 }
@@ -553,10 +554,21 @@ pub async fn bounds(app: &AppHandle, a: Value) -> Result<Value, String> {
     let radius = crate::util::num(&a["radius"]).round() as i32;
     let visible = a["visible"] != false;
     on_ui(app, move || {
-        with_guest(id, |g| {
+        with_guest(id, |g| unsafe {
             g.rect = rect;
             g.radius = radius;
             g.visible = visible;
+            if visible && g.suspended {
+                g.suspended = false;
+                if let Some(core) = &g.core {
+                    if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
+                        let _ = c3.Resume();
+                    }
+                    if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+                        let _ = c19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+                    }
+                }
+            }
             place(g);
         });
     })
@@ -572,6 +584,7 @@ pub async fn suspend(app: &AppHandle, id: u32, on: bool) -> Result<Value, String
                 if g.visible {
                     return;
                 }
+                g.suspended = true;
                 if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
                     let _ = c19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
                 }
@@ -580,6 +593,7 @@ pub async fn suspend(app: &AppHandle, id: u32, on: bool) -> Result<Value, String
                     let _ = c3.TrySuspend(&done);
                 }
             } else {
+                g.suspended = false;
                 if let Ok(c3) = core.cast::<ICoreWebView2_3>() {
                     let _ = c3.Resume();
                 }

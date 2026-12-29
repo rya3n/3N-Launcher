@@ -531,31 +531,35 @@
       if (!el._made || el._dead || el._parked || !el._shown) return Promise.resolve();
       return showSnapshot(el);
     };
-    el.setParked = async (parked) => {
-      if (el._parked === parked) return;
+    el.setParked = (parked) => {
+      if (el._parked === parked) return el._parkChain || Promise.resolve();
       el._parked = parked;
       const box = el.parentElement;
       if (box) box.classList.toggle('parked', parked);
-      if (!parked) {
-        if (el._made && !el._dead) {
-          await webCall('suspend', { id, on: false }).catch(() => {});
+      el._parkChain = (el._parkChain || Promise.resolve()).then(async () => {
+        if (!parked) {
+          if (el._parked || el._dead) return;
+          if (el._made) {
+            await webCall('suspend', { id, on: false }).catch(() => {});
+          }
+          if (el._parked || el._dead) return;
+          el._sig = '';
+          startFollowing();
+          return;
         }
-        if (el._parked || el._dead) return;
-        el._sig = '';
-        startFollowing();
-        return;
-      }
-      if (!el._made || el._dead) return;
-      const rect = el._rect || [0, 0, Math.round(window.innerWidth * (window.devicePixelRatio || 1)), Math.round(window.innerHeight * (window.devicePixelRatio || 1))];
-      const radius = box ? parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0 : 0;
-      const dpr = window.devicePixelRatio || 1;
-      el._shown = false;
-      el._sig = `${rect}|${radius}|false`;
-      await webCall('bounds', { id, rect, radius: Math.round(radius * dpr), visible: false }).catch(() => {});
-      await new Promise((r) => requestAnimationFrame(() => r()));
-      if (el._parked && !el._dead) {
-        await webCall('suspend', { id, on: true }).catch(() => {});
-      }
+        if (!el._parked || !el._made || el._dead) return;
+        const rect = el._rect || [0, 0, Math.round(window.innerWidth * (window.devicePixelRatio || 1)), Math.round(window.innerHeight * (window.devicePixelRatio || 1))];
+        const radius = box ? parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0 : 0;
+        const dpr = window.devicePixelRatio || 1;
+        el._shown = false;
+        el._sig = `${rect}|${radius}|false`;
+        await webCall('bounds', { id, rect, radius: Math.round(radius * dpr), visible: false }).catch(() => {});
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        if (el._parked && !el._dead) {
+          await webCall('suspend', { id, on: true }).catch(() => {});
+        }
+      });
+      return el._parkChain;
     };
     el.disposeGuest = () => {
       if (el._made && !el._dead) {
