@@ -16,6 +16,7 @@
 //!   game or active store download is running.
 
 use crate::{launcher, setting, winapi};
+use regex::Regex;
 use serde_json::{json, Value};
 use std::{
     collections::HashSet,
@@ -34,15 +35,86 @@ use tauri::AppHandle;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CLOUD_LOG_TAIL_BYTES: u64 = 32 * 1024;
+const CLOUD_LOG_LOOKBACK_MS: i64 = 6_000;
 const MIN_POST_GAME_WAIT_MS: u64 = 8_000;
 const MIN_POST_DOWNLOAD_WAIT_MS: u64 = 8_000;
+const IN_PROGRESS_QUIET_MS: u64 = 60_000;
 const CLOUD_MAX_WAIT_MS: u64 = 120_000;
 
 pub const STEAM_LIGHTWEIGHT_ARGS: &[&str] = &["-silent", "-nochatui", "-nofriendsui"];
 pub const STEAM_LAUNCH_PREFIX: &str = "-silent -nochatui -nofriendsui";
 
-static STARTED_STEAM_PID: AtomicU32 = AtomicU32::new(0);
-static STEAM_OWNED_BY_US: AtomicBool = AtomicBool::new(false);
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct SteamOwnership {
+    owned: bool,
+    pid: u32,
+    gen: u64,
+    shutting_down_pid: u32,
+}
+
+impl SteamOwnership {
+    fn claim_fresh(&mut self) -> u64 {
+        self.gen = self.gen.wrapping_add(1);
+        self.owned = true;
+        self.pid = 0;
+        self.shutting_down_pid = 0;
+        self.gen
+    }
+
+    fn clear(&mut self) {
+        self.owned = false;
+        self.pid = 0;
+        self.shutting_down_pid = 0;
+        self.gen = self.gen.wrapping_add(1);
+    }
+
+    fn rollback_fresh(&mut self, claim_gen: u64) -> bool {
+        if self.gen == claim_gen && self.owned && self.pid == 0 {
+            self.owned = false;
+            self.gen = self.gen.wrapping_add(1);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn record_pid(&mut self, expected_gen: Option<u64>, pid: u32) -> bool {
+        if self.owned
+            && self.pid == 0
+            && expected_gen.is_none_or(|g| self.gen == g)
+            && pid != 0
+            && pid != self.shutting_down_pid
+        {
+            self.pid = pid;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn finish_shutdown(&mut self, own_gen: u64, spid: u32) -> bool {
+        if self.gen == own_gen && self.pid == spid {
+            self.owned = false;
+            self.pid = 0;
+            self.shutting_down_pid = 0;
+            self.gen = self.gen.wrapping_add(1);
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct PendingCloudSync {
+    appid: String,
+    exit_ms: i64,
+}
+
+static STEAM_OWNERSHIP: LazyLock<Mutex<SteamOwnership>> =
+    LazyLock::new(|| Mutex::new(SteamOwnership::default()));
+static PENDING_CLOUD: LazyLock<Mutex<Option<PendingCloudSync>>> =
+    LazyLock::new(|| Mutex::new(None));
 static STARTED_EPIC_PID: AtomicU32 = AtomicU32::new(0);
 static STOPPED: AtomicBool = AtomicBool::new(false);
 static LOOP_GEN: AtomicU64 = AtomicU64::new(0);
@@ -128,8 +200,13 @@ pub fn should_restart_steam_after_stop(
 }
 
 pub fn steam_appid_for_game(g: &Value) -> Option<String> {
+    static STEAM_URI: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)steam://(?:rungameid|run|launch)/(\d+)").unwrap());
+    let target = g["launch"]["target"].as_str().unwrap_or("");
+    let is_steam_uri = target.to_ascii_lowercase().starts_with("steam://");
     let is_steam = g["source"].as_str() == Some("steam")
-        || g["launch"]["type"].as_str() == Some("steam");
+        || g["launch"]["type"].as_str() == Some("steam")
+        || is_steam_uri;
     if !is_steam {
         return None;
     }
@@ -141,11 +218,16 @@ pub fn steam_appid_for_game(g: &Value) -> Option<String> {
     if !launch_id.is_empty() && launch_id.chars().all(|c| c.is_ascii_digit()) {
         return Some(launch_id);
     }
+    if is_steam_uri {
+        if let Some(cap) = STEAM_URI.captures(target) {
+            return Some(cap[1].to_string());
+        }
+    }
     Some(String::new())
 }
 
 pub fn is_steam_owned() -> bool {
-    STEAM_OWNED_BY_US.load(Ordering::SeqCst)
+    STEAM_OWNERSHIP.lock().unwrap().owned
 }
 
 pub fn cancel_steam_shutdown() {
@@ -153,8 +235,8 @@ pub fn cancel_steam_shutdown() {
 }
 
 pub fn clear_steam_ownership() {
-    STEAM_OWNED_BY_US.store(false, Ordering::SeqCst);
-    STARTED_STEAM_PID.store(0, Ordering::SeqCst);
+    STEAM_OWNERSHIP.lock().unwrap().clear();
+    *PENDING_CLOUD.lock().unwrap() = None;
 }
 
 /// Relinquish ownership when the user explicitly opens Steam's UI so the
@@ -162,6 +244,20 @@ pub fn clear_steam_ownership() {
 pub fn release_steam_ownership() {
     cancel_steam_shutdown();
     clear_steam_ownership();
+}
+
+fn claim_fresh_steam_ownership() -> u64 {
+    STEAM_OWNERSHIP.lock().unwrap().claim_fresh()
+}
+
+pub fn rollback_fresh_steam_claim(claim_gen: Option<u64>) {
+    if let Some(g) = claim_gen {
+        STEAM_OWNERSHIP.lock().unwrap().rollback_fresh(g);
+    }
+}
+
+fn record_captured_pid(expected_gen: Option<u64>, pid: u32) -> bool {
+    STEAM_OWNERSHIP.lock().unwrap().record_pid(expected_gen, pid)
 }
 
 fn is_busy_status(status: &str) -> bool {
@@ -247,28 +343,34 @@ fn classify_cloud_log_tail(tail: &str, appid: &str, since_ms: i64) -> CloudSyncS
         const COMPLETE_MARKERS: &[&str] = &[
             "sync complete",
             "sync job complete",
-            "autocloud complete",
+            "cloud sync complete",
             "nothing to upload",
             "nothing to sync",
-            "upload complete",
+            "no files to upload",
+            "no changes to upload",
             "is up to date",
+            "all files up to date",
             "sync finished",
             "finished sync",
             "sync failed",
             "sync cancelled",
+            "sync canceled",
             "sync aborted",
-            "eval complete",
+            "skipping sync",
         ];
         const ACTIVE_MARKERS: &[&str] = &[
             "starting sync",
             "sync job",
             "uploading",
             "beginning upload",
+            "upload started",
+            "upload complete",
             "downloading",
             "syncing",
             "pending upload",
             "queued",
             "autocloud",
+            "eval complete",
         ];
         if COMPLETE_MARKERS.iter().any(|m| msg.contains(m)) {
             status = CloudSyncStatus::Complete;
@@ -303,7 +405,7 @@ fn cloud_wait_decision(
     match status {
         CloudSyncStatus::Complete => CloudWaitAction::Ready,
         CloudSyncStatus::InProgress => {
-            if min_quiet >= 15_000 {
+            if min_quiet >= IN_PROGRESS_QUIET_MS {
                 CloudWaitAction::Ready
             } else {
                 CloudWaitAction::Wait
@@ -397,14 +499,41 @@ fn schedule_optimize_passes(app: &AppHandle) {
     }
 }
 
-fn spawn_steam_pid_capture() {
+async fn wait_if_shutting_down_steam() {
+    let sd_pid = STEAM_OWNERSHIP.lock().unwrap().shutting_down_pid;
+    if sd_pid == 0 {
+        return;
+    }
+    for _ in 0..30 {
+        let alive = tauri::async_runtime::spawn_blocking(move || {
+            winapi::processes()
+                .iter()
+                .any(|(p, _, n)| *p == sd_pid && n.eq_ignore_ascii_case("steam.exe"))
+        })
+        .await
+        .unwrap_or(false);
+        if !alive {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    let mut s = STEAM_OWNERSHIP.lock().unwrap();
+    if s.shutting_down_pid == sd_pid {
+        s.shutting_down_pid = 0;
+    }
+}
+
+fn spawn_steam_pid_capture(own_gen: u64) {
     tauri::async_runtime::spawn(async move {
         for _ in 0..30 {
-            if !STEAM_OWNED_BY_US.load(Ordering::SeqCst)
-                || STOPPED.load(Ordering::SeqCst)
-                || STARTED_STEAM_PID.load(Ordering::SeqCst) != 0
-            {
+            if STOPPED.load(Ordering::SeqCst) {
                 return;
+            }
+            {
+                let s = STEAM_OWNERSHIP.lock().unwrap();
+                if !s.owned || s.gen != own_gen || s.pid != 0 {
+                    return;
+                }
             }
             if let Some(pid) = tauri::async_runtime::spawn_blocking(|| {
                 find_pid(&winapi::processes(), "steam.exe")
@@ -413,8 +542,9 @@ fn spawn_steam_pid_capture() {
             .ok()
             .flatten()
             {
-                let _ = STARTED_STEAM_PID.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst);
-                return;
+                if record_captured_pid(Some(own_gen), pid) {
+                    return;
+                }
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
@@ -422,9 +552,13 @@ fn spawn_steam_pid_capture() {
 }
 
 pub async fn capture_steam_pid_if_owned() {
-    if !STEAM_OWNED_BY_US.load(Ordering::SeqCst) || STARTED_STEAM_PID.load(Ordering::SeqCst) != 0 {
-        return;
-    }
+    let own_gen = {
+        let s = STEAM_OWNERSHIP.lock().unwrap();
+        if !s.owned || s.pid != 0 {
+            return;
+        }
+        s.gen
+    };
     if let Some(pid) = tauri::async_runtime::spawn_blocking(|| {
         find_pid(&winapi::processes(), "steam.exe")
     })
@@ -432,53 +566,68 @@ pub async fn capture_steam_pid_if_owned() {
     .ok()
     .flatten()
     {
-        let _ = STARTED_STEAM_PID.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst);
+        record_captured_pid(Some(own_gen), pid);
     }
 }
 
-pub async fn note_steam_game_launch(app: &AppHandle) {
+pub async fn note_steam_game_launch(app: &AppHandle) -> Option<u64> {
     cancel_steam_shutdown();
     if setting(app, "manageSteam") != true {
-        return;
+        return None;
     }
+    wait_if_shutting_down_steam().await;
     let procs = tauri::async_runtime::spawn_blocking(winapi::processes)
         .await
         .unwrap_or_default();
     let live_steam_pid = find_pid(&procs, "steam.exe");
-    match live_steam_pid {
+    let claim_gen = match live_steam_pid {
         None => {
-            STEAM_OWNED_BY_US.store(true, Ordering::SeqCst);
-            STARTED_STEAM_PID.store(0, Ordering::SeqCst);
-            spawn_steam_pid_capture();
+            let g = claim_fresh_steam_ownership();
+            spawn_steam_pid_capture(g);
+            Some(g)
         }
         Some(pid) => {
-            if STEAM_OWNED_BY_US.load(Ordering::SeqCst) {
-                let recorded = STARTED_STEAM_PID.load(Ordering::SeqCst);
-                if recorded != 0 && recorded != pid {
-                    // User restarted Steam manually: stop owning it.
-                    clear_steam_ownership();
-                } else if recorded == 0 {
-                    let _ = STARTED_STEAM_PID.compare_exchange(0, pid, Ordering::SeqCst, Ordering::SeqCst);
+            let clear_needed = {
+                let mut s = STEAM_OWNERSHIP.lock().unwrap();
+                if s.owned {
+                    if s.pid != 0 && s.pid != pid {
+                        // User restarted Steam manually: stop owning it.
+                        true
+                    } else {
+                        if s.pid == 0 && pid != s.shutting_down_pid {
+                            s.pid = pid;
+                        }
+                        false
+                    }
+                } else {
+                    false
                 }
+            };
+            if clear_needed {
+                clear_steam_ownership();
             }
+            None
         }
-    }
+    };
     schedule_optimize_passes(app);
+    claim_gen
 }
 
-pub fn note_steam_started_by_downloads(app: &AppHandle, claim_ownership: bool) {
+pub fn note_steam_started_by_downloads(app: &AppHandle, claim_ownership: bool) -> Option<u64> {
     cancel_steam_shutdown();
     if setting(app, "manageSteam") != true {
-        return;
+        return None;
     }
-    if claim_ownership {
-        STEAM_OWNED_BY_US.store(true, Ordering::SeqCst);
-        STARTED_STEAM_PID.store(0, Ordering::SeqCst);
-        spawn_steam_pid_capture();
+    let claim_gen = if claim_ownership {
+        let g = claim_fresh_steam_ownership();
+        spawn_steam_pid_capture(g);
+        Some(g)
     } else {
         clear_steam_ownership();
-    }
+        None
+    };
     schedule_optimize_passes(app);
+    claim_gen
 }
 
 pub async fn note_epic_uri_launch(app: &AppHandle) {
@@ -615,21 +764,23 @@ async fn perform_steam_idle_shutdown(
     app: AppHandle,
     gen: u64,
     reason: &'static str,
-    wait_cloud_appid: Option<String>,
+    wait_cloud: Option<PendingCloudSync>,
 ) {
-    let exit_ms = crate::util::now_ms();
-    if let Some(appid) = wait_cloud_appid {
-        if !sleep_cancelable(gen, MIN_POST_GAME_WAIT_MS).await {
+    if let Some(cloud) = wait_cloud {
+        let elapsed_so_far = (crate::util::now_ms() - cloud.exit_ms).max(0) as u64;
+        if elapsed_so_far < MIN_POST_GAME_WAIT_MS
+            && !sleep_cancelable(gen, MIN_POST_GAME_WAIT_MS - elapsed_so_far).await
+        {
             return;
         }
         crate::library::refresh_steam_playtime(&app).await;
-        let since_ms = exit_ms - 1000;
+        let since_ms = cloud.exit_ms - CLOUD_LOG_LOOKBACK_MS;
         loop {
             if SHUTDOWN_GEN.load(Ordering::SeqCst) != gen || STOPPED.load(Ordering::SeqCst) {
                 return;
             }
             if setting(&app, "manageSteam") != true
-                || !STEAM_OWNED_BY_US.load(Ordering::SeqCst)
+                || !is_steam_owned()
                 || any_steam_game_running(&app)
                 || crate::games::launch_in_progress(&app)
                 || crate::steamdownloads::has_active_steam_downloads(&app)
@@ -637,11 +788,11 @@ async fn perform_steam_idle_shutdown(
             {
                 return;
             }
-            let elapsed_ms = (crate::util::now_ms() - exit_ms).max(0) as u64;
+            let elapsed_ms = (crate::util::now_ms() - cloud.exit_ms).max(0) as u64;
             let steam_dir = crate::scanner::find_steam_path().map(PathBuf::from);
             let action = match steam_dir {
                 Some(dir) => {
-                    let appid_c = appid.clone();
+                    let appid_c = cloud.appid.clone();
                     let (status, log_q, rc_q) = tauri::async_runtime::spawn_blocking(move || {
                         read_cloud_sync_probe(&dir, &appid_c, since_ms)
                     })
@@ -652,6 +803,10 @@ async fn perform_steam_idle_shutdown(
                 None => CloudWaitAction::Ready,
             };
             if action == CloudWaitAction::Ready {
+                let mut pc = PENDING_CLOUD.lock().unwrap();
+                if pc.as_ref().is_some_and(|p| p.exit_ms == cloud.exit_ms) {
+                    *pc = None;
+                }
                 break;
             }
             if !sleep_cancelable(gen, 1500).await {
@@ -676,11 +831,18 @@ async fn perform_steam_idle_shutdown(
     let procs = tauri::async_runtime::spawn_blocking(winapi::processes)
         .await
         .unwrap_or_default();
-    let owned = STEAM_OWNED_BY_US.load(Ordering::SeqCst);
-    let spid = STARTED_STEAM_PID.load(Ordering::SeqCst);
+    let (owned, spid, own_gen) = {
+        let s = STEAM_OWNERSHIP.lock().unwrap();
+        (s.owned, s.pid, s.gen)
+    };
     if !is_owned_steam_alive(owned, spid, &procs) {
         if owned && spid != 0 {
-            clear_steam_ownership();
+            let mut s = STEAM_OWNERSHIP.lock().unwrap();
+            if s.gen == own_gen {
+                s.clear();
+                drop(s);
+                *PENDING_CLOUD.lock().unwrap() = None;
+            }
         }
         return;
     }
@@ -699,22 +861,40 @@ async fn perform_steam_idle_shutdown(
         return;
     }
 
-    if let Some(exe) = find_steam_exe() {
+    let marked = {
+        let mut s = STEAM_OWNERSHIP.lock().unwrap();
+        if s.gen == own_gen && s.owned && s.pid == spid {
+            s.shutting_down_pid = spid;
+            true
+        } else {
+            false
+        }
+    };
+    if !marked {
+        return;
+    }
+
+    let spawned = if let Some(exe) = find_steam_exe() {
         let mut cmd = Command::new(&exe);
         cmd.arg("-shutdown").creation_flags(CREATE_NO_WINDOW);
         if let Some(parent) = exe.parent() {
             cmd.current_dir(parent);
         }
-        if cmd.spawn().is_err() {
-            return;
-        }
-        crate::debug::note(
-            "storeManager",
-            json!({ "event": "steamAutoShutdown", "reason": reason, "pid": spid }),
-        );
+        cmd.spawn().is_ok()
     } else {
+        false
+    };
+    if !spawned {
+        let mut s = STEAM_OWNERSHIP.lock().unwrap();
+        if s.shutting_down_pid == spid {
+            s.shutting_down_pid = 0;
+        }
         return;
     }
+    crate::debug::note(
+        "storeManager",
+        json!({ "event": "steamAutoShutdown", "reason": reason, "pid": spid }),
+    );
 
     for _ in 0..50 {
         if !sleep_cancelable(gen, 500).await {
@@ -724,35 +904,46 @@ async fn perform_steam_idle_shutdown(
             .await
             .unwrap_or_default();
         if !process_running(&procs_now, "steam.exe") {
-            let _ = STARTED_STEAM_PID.compare_exchange(spid, 0, Ordering::SeqCst, Ordering::SeqCst);
-            if STARTED_STEAM_PID.load(Ordering::SeqCst) == 0 {
-                STEAM_OWNED_BY_US.store(false, Ordering::SeqCst);
+            if SHUTDOWN_GEN.load(Ordering::SeqCst) == gen {
+                let cleared = STEAM_OWNERSHIP.lock().unwrap().finish_shutdown(own_gen, spid);
+                if cleared {
+                    *PENDING_CLOUD.lock().unwrap() = None;
+                }
             }
             let alive: HashSet<u32> = procs_now.iter().map(|(pid, _, _)| *pid).collect();
             OPTIMIZED_PIDS.lock().unwrap().retain(|pid| alive.contains(pid));
             return;
         }
     }
+    let mut s = STEAM_OWNERSHIP.lock().unwrap();
+    if s.shutting_down_pid == spid {
+        s.shutting_down_pid = 0;
+    }
 }
 
 pub fn on_steam_game_ended(app: &AppHandle, appid: String) {
     if STOPPED.load(Ordering::SeqCst)
         || setting(app, "manageSteam") != true
-        || !STEAM_OWNED_BY_US.load(Ordering::SeqCst)
+        || !is_steam_owned()
     {
         return;
     }
+    let pending = PendingCloudSync {
+        appid,
+        exit_ms: crate::util::now_ms(),
+    };
+    *PENDING_CLOUD.lock().unwrap() = Some(pending.clone());
     let gen = SHUTDOWN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        perform_steam_idle_shutdown(a, gen, "game_ended", Some(appid)).await;
+        perform_steam_idle_shutdown(a, gen, "game_ended", Some(pending)).await;
     });
 }
 
 pub fn on_steam_downloads_idle(app: &AppHandle) {
     if STOPPED.load(Ordering::SeqCst)
         || setting(app, "manageSteam") != true
-        || !STEAM_OWNED_BY_US.load(Ordering::SeqCst)
+        || !is_steam_owned()
     {
         return;
     }
@@ -762,10 +953,21 @@ pub fn on_steam_downloads_idle(app: &AppHandle) {
     {
         return;
     }
+    let wait_cloud = {
+        let mut pc = PENDING_CLOUD.lock().unwrap();
+        match pc.clone() {
+            Some(p) if crate::util::now_ms() - p.exit_ms < CLOUD_MAX_WAIT_MS as i64 => Some(p),
+            Some(_) => {
+                *pc = None;
+                None
+            }
+            None => None,
+        }
+    };
     let gen = SHUTDOWN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let a = app.clone();
     tauri::async_runtime::spawn(async move {
-        perform_steam_idle_shutdown(a, gen, "downloads_idle", None).await;
+        perform_steam_idle_shutdown(a, gen, "downloads_idle", wait_cloud).await;
     });
 }
 
@@ -815,8 +1017,13 @@ pub fn shutdown(app: &AppHandle) {
 
     let manage_steam = setting(app, "manageSteam") == true;
     let manage_epic = setting(app, "manageEpic") == true;
-    let steam_owned = STEAM_OWNED_BY_US.swap(false, Ordering::SeqCst);
-    let steam_pid = STARTED_STEAM_PID.swap(0, Ordering::SeqCst);
+    let (steam_owned, steam_pid) = {
+        let mut s = STEAM_OWNERSHIP.lock().unwrap();
+        let prev = (s.owned, s.pid);
+        s.clear();
+        prev
+    };
+    *PENDING_CLOUD.lock().unwrap() = None;
     let epic_pid = STARTED_EPIC_PID.swap(0, Ordering::SeqCst);
 
     let procs = winapi::processes();
@@ -963,11 +1170,73 @@ mod tests {
         let launch_steam = json!({ "source": "manual", "launch": { "type": "steam", "appid": "730" } });
         assert_eq!(steam_appid_for_game(&launch_steam), Some("730".into()));
 
+        let shortcut_uri_with_id = json!({
+            "source": "folder",
+            "steamAppId": "570",
+            "launch": { "type": "uri", "target": "steam://rungameid/570" }
+        });
+        assert_eq!(steam_appid_for_game(&shortcut_uri_with_id), Some("570".into()));
+
+        let shortcut_uri_no_id = json!({
+            "source": "folder",
+            "launch": { "type": "uri", "target": "steam://rungameid/570" }
+        });
+        assert_eq!(steam_appid_for_game(&shortcut_uri_no_id), Some("570".into()));
+
         let non_steam = json!({ "source": "epic", "steamAppId": "440" });
         assert_eq!(steam_appid_for_game(&non_steam), None);
 
         let store3n = json!({ "source": "store3n", "steamAppId": "1234" });
         assert_eq!(steam_appid_for_game(&store3n), None);
+
+        let plain_exe = json!({ "source": "folder", "launch": { "type": "exe", "target": "C:\\Game\\game.exe" } });
+        assert_eq!(steam_appid_for_game(&plain_exe), None);
+    }
+
+    #[test]
+    fn steam_ownership_state_machine_guards_generations_and_shutdown_pid() {
+        let mut s = SteamOwnership::default();
+        let g1 = s.claim_fresh();
+        assert!(s.owned);
+        assert_eq!(s.pid, 0);
+
+        // Stale gen cannot record a PID.
+        assert!(!s.record_pid(Some(g1 - 1), 1111));
+        assert_eq!(s.pid, 0);
+
+        // Shutting-down PID cannot be re-recorded as the new instance.
+        s.shutting_down_pid = 2222;
+        assert!(!s.record_pid(Some(g1), 2222));
+        assert_eq!(s.pid, 0);
+
+        // Valid PID for current gen succeeds; subsequent record fails.
+        assert!(s.record_pid(Some(g1), 3333));
+        assert_eq!(s.pid, 3333);
+        assert!(!s.record_pid(Some(g1), 4444));
+
+        // rollback_fresh does nothing once a PID is recorded or gen differs.
+        assert!(!s.rollback_fresh(g1));
+        assert!(s.owned);
+
+        // A fresh claim advances gen; old shutdown cannot clobber it.
+        let g2 = s.claim_fresh();
+        assert_ne!(g1, g2);
+        assert!(!s.finish_shutdown(g1, 3333));
+        assert!(s.owned);
+
+        // rollback_fresh succeeds on matching gen with pid == 0.
+        assert!(s.rollback_fresh(g2));
+        assert!(!s.owned);
+
+        // finish_shutdown clears only when both gen and pid match.
+        let g3 = s.claim_fresh();
+        assert!(s.record_pid(Some(g3), 5555));
+        assert!(!s.finish_shutdown(g3, 9999));
+        assert!(s.owned);
+        assert!(s.finish_shutdown(g3, 5555));
+        assert!(!s.owned);
+        assert_eq!(s.pid, 0);
+        assert_eq!(s.shutting_down_pid, 0);
     }
 
     #[test]
@@ -993,8 +1262,20 @@ mod tests {
 [2026-12-29 20:00:03] [AppID 440] Uploading file save.dat\n";
         assert_eq!(classify_cloud_log_tail(uploading, "440", base_ts), CloudSyncStatus::InProgress);
 
-        let complete = format!("{uploading}[2026-12-29 20:00:05] [AppID 440] Sync complete\n");
+        // Intermediate markers must NOT prematurely mark sync complete.
+        let intermediate = format!(
+            "{uploading}\
+[2026-12-29 20:00:04] [AppID 440] AutoCloud complete\n\
+[2026-12-29 20:00:04] [AppID 440] Eval complete\n\
+[2026-12-29 20:00:04] [AppID 440] Upload complete\n"
+        );
+        assert_eq!(classify_cloud_log_tail(&intermediate, "440", base_ts), CloudSyncStatus::InProgress);
+
+        let complete = format!("{intermediate}[2026-12-29 20:00:05] [AppID 440] Sync complete\n");
         assert_eq!(classify_cloud_log_tail(&complete, "440", base_ts), CloudSyncStatus::Complete);
+
+        let job_complete = "[2026-12-29 20:00:04] [AppID 440] Sync job complete\n";
+        assert_eq!(classify_cloud_log_tail(job_complete, "440", base_ts), CloudSyncStatus::Complete);
 
         let nothing = "[2026-12-29 20:00:04] [AppID 440] Nothing to upload\n";
         assert_eq!(classify_cloud_log_tail(nothing, "440", base_ts), CloudSyncStatus::Complete);
@@ -1018,11 +1299,15 @@ mod tests {
             CloudWaitAction::Ready
         );
         assert_eq!(
-            cloud_wait_decision(12_000, CloudSyncStatus::InProgress, Some(10_000), None, 120_000),
+            cloud_wait_decision(12_000, CloudSyncStatus::InProgress, Some(15_000), None, 120_000),
             CloudWaitAction::Wait
         );
         assert_eq!(
-            cloud_wait_decision(20_000, CloudSyncStatus::InProgress, Some(15_000), None, 120_000),
+            cloud_wait_decision(65_000, CloudSyncStatus::InProgress, Some(59_999), None, 120_000),
+            CloudWaitAction::Wait
+        );
+        assert_eq!(
+            cloud_wait_decision(65_000, CloudSyncStatus::InProgress, Some(60_000), None, 120_000),
             CloudWaitAction::Ready
         );
         assert_eq!(

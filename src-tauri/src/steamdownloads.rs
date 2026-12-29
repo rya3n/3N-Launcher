@@ -526,6 +526,14 @@ fn is_steam_download_active_status(s: &str) -> bool {
     matches!(s, "downloading" | "installing" | "starting" | "queued")
 }
 
+fn has_other_unpaused_started_app(apps: &[App], exclude: &[&str]) -> bool {
+    apps.iter().any(|a| {
+        !exclude.contains(&a.appid.as_str())
+            && (a.flags & UPDATE_STARTED) != 0
+            && (a.flags & UPDATE_PAUSED) == 0
+    })
+}
+
 pub fn has_active_steam_downloads(app: &AppHandle) -> bool {
     let dl = d(app);
     if dl.restarting_steam.load(Ordering::SeqCst) {
@@ -965,7 +973,10 @@ fn publish(app: &AppHandle, now: bool) {
             }
             // Only keep Steam's 1s interpolation loop alive while a Steam download is active
             // (Epic, Legendary, and Xbox publish their own progress).
-            if !steam_busy {
+            if steam_busy {
+                d(&app).was_steam_busy.store(true, Ordering::SeqCst);
+                crate::store_manager::cancel_steam_shutdown();
+            } else {
                 track_steam_busy_state(&app);
                 return;
             }
@@ -1262,6 +1273,9 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
             };
             let was_running = steam_process();
             let owned = crate::store_manager::is_steam_owned();
+            let other_active_before = items(app)
+                .iter()
+                .any(|it| it["appid"] != appid && is_steam_download_active_status(it["status"].as_str().unwrap_or("")));
             d(app).restarting_steam.store(was_running, Ordering::SeqCst);
             publish(app, true);
             let r: Result<(), String> = async {
@@ -1290,9 +1304,12 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
             .await;
             let a = app.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
-            let other_active = items(app)
-                .iter()
-                .any(|it| it["appid"] != appid && is_steam_download_active_status(it["status"].as_str().unwrap_or("")));
+            let other_manifest_active = has_other_unpaused_started_app(&d(app).inner.lock().unwrap().apps, &[appid]);
+            let other_active = other_active_before
+                || other_manifest_active
+                || items(app)
+                    .iter()
+                    .any(|it| it["appid"] != appid && is_steam_download_active_status(it["status"].as_str().unwrap_or("")));
             let game_running = crate::store_manager::any_steam_game_running(app);
             let should_restart = crate::store_manager::should_restart_steam_after_stop(
                 setting(app, "manageSteam") == true,
@@ -1341,6 +1358,9 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
             }
             let was_running = steam_process();
             let owned = crate::store_manager::is_steam_owned();
+            let other_active_before = items(app)
+                .iter()
+                .any(|it| it["appid"] != appid && is_steam_download_active_status(it["status"].as_str().unwrap_or("")));
             d(app).restarting_steam.store(was_running, Ordering::SeqCst);
             publish(app, true);
             let mut deleted_fresh = false;
@@ -1396,9 +1416,12 @@ pub async fn control(app: &AppHandle, appid: &str, action: &str) -> Result<(), S
             }
             let a = app.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
-            let other_active = items(app)
-                .iter()
-                .any(|it| it["appid"] != appid && is_steam_download_active_status(it["status"].as_str().unwrap_or("")));
+            let other_manifest_active = has_other_unpaused_started_app(&d(app).inner.lock().unwrap().apps, &[appid]);
+            let other_active = other_active_before
+                || other_manifest_active
+                || items(app)
+                    .iter()
+                    .any(|it| it["appid"] != appid && is_steam_download_active_status(it["status"].as_str().unwrap_or("")));
             let game_running = crate::store_manager::any_steam_game_running(app);
             let should_restart = crate::store_manager::should_restart_steam_after_stop(
                 setting(app, "manageSteam") == true,
@@ -1456,6 +1479,9 @@ pub async fn install(app: &AppHandle, appid: &str, name: &str, game_id: Value) -
         if r.is_err() {
             i.installs.retain(|(x, _)| *x != appid);
         }
+    }
+    if r.is_err() {
+        track_steam_busy_state(app);
     }
     r?;
     let sys_ok = launcher(app).system.available();
@@ -1619,13 +1645,16 @@ async fn stop_steam(app: &AppHandle) -> Result<(), String> {
 /// Steam started in the tray and signed in.
 async fn start_steam_ex(app: &AppHandle, claim_ownership: bool) -> Result<(), String> {
     let since = now_ms() - 2000;
-    let args = if crate::setting(app, "manageSteam") == true {
-        crate::store_manager::note_steam_started_by_downloads(app, claim_ownership);
-        crate::store_manager::STEAM_LAUNCH_PREFIX
+    let (args, claim_gen) = if crate::setting(app, "manageSteam") == true {
+        let g = crate::store_manager::note_steam_started_by_downloads(app, claim_ownership);
+        (crate::store_manager::STEAM_LAUNCH_PREFIX, g)
     } else {
-        "-silent"
+        ("-silent", None)
     };
-    steam_url(app, args).await?;
+    if let Err(e) = steam_url(app, args).await {
+        crate::store_manager::rollback_fresh_steam_claim(claim_gen);
+        return Err(e);
+    }
     for _ in 0..120 {
         sleep(1000).await;
         if signed_in_since(app, since) {
@@ -1633,6 +1662,9 @@ async fn start_steam_ex(app: &AppHandle, claim_ownership: bool) -> Result<(), St
             sleep(3000).await; // its library and downloads come up right after
             return Ok(());
         }
+    }
+    if !steam_process() {
+        crate::store_manager::rollback_fresh_steam_claim(claim_gen);
     }
     Err("Steam didn’t sign in. Open Steam and sign in, then try again.".into())
 }
@@ -1642,6 +1674,7 @@ async fn start_steam_ex(app: &AppHandle, claim_ownership: bool) -> Result<(), St
 /// workshop items, as Steam's own uninstall does), and Steam starts again in
 /// the tray if it was running. Cloud saves and userdata stay.
 pub async fn uninstall(app: &AppHandle, appids: Vec<String>) -> Result<Vec<String>, String> {
+    crate::store_manager::cancel_steam_shutdown();
     if steam_path(app).is_none() {
         return Err("Steam was not found.".into());
     }
@@ -1680,6 +1713,10 @@ pub async fn uninstall(app: &AppHandle, appids: Vec<String>) -> Result<Vec<Strin
     let _one = d(app).restart_queue.lock().await;
     let was_running = steam_process();
     let owned = crate::store_manager::is_steam_owned();
+    let other_active_before = items(app).iter().any(|it| {
+        let id = it["appid"].as_str().unwrap_or("");
+        !ids.iter().any(|x| x == id) && is_steam_download_active_status(it["status"].as_str().unwrap_or(""))
+    });
     d(app).restarting_steam.store(true, Ordering::SeqCst);
     publish(app, true);
     let mut removed = Vec::new();
@@ -1720,10 +1757,14 @@ pub async fn uninstall(app: &AppHandle, appids: Vec<String>) -> Result<Vec<Strin
     }
     let a = app.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || read_all_manifests(&a)).await;
-    let other_active = items(app).iter().any(|it| {
-        let id = it["appid"].as_str().unwrap_or("");
-        !ids.iter().any(|x| x == id) && is_steam_download_active_status(it["status"].as_str().unwrap_or(""))
-    });
+    let exclude_refs: Vec<&str> = ids.iter().map(String::as_str).collect();
+    let other_manifest_active = has_other_unpaused_started_app(&d(app).inner.lock().unwrap().apps, &exclude_refs);
+    let other_active = other_active_before
+        || other_manifest_active
+        || items(app).iter().any(|it| {
+            let id = it["appid"].as_str().unwrap_or("");
+            !ids.iter().any(|x| x == id) && is_steam_download_active_status(it["status"].as_str().unwrap_or(""))
+        });
     let game_running = crate::store_manager::any_steam_game_running(app);
     let should_restart = crate::store_manager::should_restart_steam_after_stop(
         setting(app, "manageSteam") == true,
@@ -2017,5 +2058,24 @@ mod tests {
         assert!(has_active_or_pending_flags(INSTALLED | UPDATE_PAUSED));
         assert!(has_active_or_pending_flags(INSTALLED | UPDATE_RUNNING));
         assert!(has_active_or_pending_flags(UPDATE_STARTED));
+    }
+
+    #[test]
+    fn has_other_unpaused_started_app_detects_other_active_manifests() {
+        let app = |appid: &str, flags: u32| App {
+            appid: appid.to_string(),
+            flags,
+            ..Default::default()
+        };
+        let apps = vec![
+            app("440", INSTALLED | UPDATE_REQUIRED | UPDATE_STARTED),
+            app("730", INSTALLED | UPDATE_REQUIRED | UPDATE_PAUSED | UPDATE_STARTED),
+            app("570", INSTALLED),
+        ];
+        assert!(has_other_unpaused_started_app(&apps, &["570"]));
+        assert!(has_other_unpaused_started_app(&apps, &["730"]));
+        assert!(!has_other_unpaused_started_app(&apps, &["440"]));
+        assert!(!has_other_unpaused_started_app(&[app("730", UPDATE_PAUSED | UPDATE_STARTED)], &["440"]));
+        assert!(!has_other_unpaused_started_app(&[app("570", INSTALLED)], &["440"]));
     }
 }
