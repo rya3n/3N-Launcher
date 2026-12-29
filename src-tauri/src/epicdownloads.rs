@@ -87,6 +87,7 @@ struct State {
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 static GEN: AtomicU64 = AtomicU64::new(0);
 static STOPPED: AtomicBool = AtomicBool::new(false);
+static WAS_EPIC_BUSY: AtomicBool = AtomicBool::new(false);
 
 fn base() -> PathBuf {
     PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("com.epicgames.eglv2")
@@ -95,6 +96,18 @@ fn base() -> PathBuf {
 /// The new Epic Games Launcher has been used on this PC.
 pub fn available() -> bool {
     base().join("logs").is_dir()
+}
+
+pub fn has_active_epic_downloads(app: &AppHandle) -> bool {
+    if !available() || !launcher_running(app) {
+        return false;
+    }
+    STATE
+        .lock()
+        .unwrap()
+        .products
+        .values()
+        .any(|p| matches!(status_of(&p.state), Some("downloading" | "installing" | "queued")))
 }
 
 pub fn start(app: &AppHandle) {
@@ -127,6 +140,12 @@ pub fn start(app: &AppHandle) {
                 announce(&app);
                 publish(&app);
             }
+            let prev_busy = WAS_EPIC_BUSY.swap(busy, Ordering::SeqCst);
+            if busy {
+                crate::store_manager::cancel_epic_shutdown();
+            } else if prev_busy {
+                crate::store_manager::on_epic_downloads_idle(&app);
+            }
             let wait_ms = if busy {
                 BUSY_POLL
             } else if crate::games::asleep(&app) {
@@ -141,6 +160,7 @@ pub fn start(app: &AppHandle) {
 
 pub fn stop() {
     STOPPED.store(true, Ordering::SeqCst);
+    WAS_EPIC_BUSY.store(false, Ordering::SeqCst);
     GEN.fetch_add(1, Ordering::SeqCst);
 }
 

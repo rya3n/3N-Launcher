@@ -1076,6 +1076,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                 if !uri.starts_with("com.epicgames.launcher://apps/") {
                     return Err("This game can't be installed from here.".into());
                 }
+                crate::store_manager::note_epic_uri_launch(&app).await;
                 winapi::open_external(&uri);
                 crate::scanner::watch_epic_installs(app.clone());
                 return Ok(json!({ "handedOff": "epic" }));
@@ -1144,6 +1145,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         }
         // The Epic Games Launcher's window (it comes forward if it's running).
         "downloads:openEpic" => {
+            crate::store_manager::release_epic_ownership();
             let candidates = [
                 crate::util::join(&[&std::env::var("LOCALAPPDATA").unwrap_or_default(), "Epic Games", "Launcher", "EpicGamesLauncher.exe"]),
                 r"C:\Program Files (x86)\Epic Games\Launcher\Portal\Binaries\Win32\EpicGamesLauncher.exe".to_string(),
@@ -1217,6 +1219,8 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                 if url.to_ascii_lowercase().starts_with("steam://") {
                     games::allow_steam_window(&app, 6000);
                     crate::store_manager::release_steam_ownership();
+                } else if url.to_ascii_lowercase().starts_with("com.epicgames.launcher://") {
+                    crate::store_manager::release_epic_ownership();
                 }
                 winapi::open_external(&url);
             }

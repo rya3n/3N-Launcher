@@ -796,8 +796,12 @@ pub fn on_ended(app: &AppHandle, id: &str, minutes: i64) {
     }
     send(app, "game:exited", json!({ "id": id, "minutes": minutes, "shortLived": minutes < 1 }));
     restore_on_exit(app);
-    if let Some(appid) = library::find(app, id).and_then(|g| crate::store_manager::steam_appid_for_game(&g)) {
-        crate::store_manager::on_steam_game_ended(app, appid);
+    if let Some(g) = library::find(app, id) {
+        if let Some(appid) = crate::store_manager::steam_appid_for_game(&g) {
+            crate::store_manager::on_steam_game_ended(app, appid);
+        } else if let Some(app_name) = crate::store_manager::epic_app_name_for_game(&g) {
+            crate::store_manager::on_epic_game_ended(app, app_name);
+        }
     }
 }
 

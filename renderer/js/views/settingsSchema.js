@@ -1627,7 +1627,7 @@ export function buildSchema(router) {
             onOff(
               'manageEpic',
               'Manage & Optimize Epic Games',
-              'Keep the Epic Games client closed until needed (Legendary and direct games run without opening it). When the Epic launcher opens for online games, reduce RAM and CPU use of its web helpers and close it cleanly when you exit the launcher.'
+              'Keep the Epic Games client closed until needed (Legendary and direct games run without opening it). When the Epic launcher opens for a game or download, reduces RAM and CPU use of its web helpers and closes it cleanly after downloads finish or after cloud saves sync when you exit a game (only if the launcher started it). Tip: turn off “Run When My Computer Starts” inside Epic Games.'
             ),
           ],
         },
