@@ -12,7 +12,7 @@ import { mouseActive } from '../input.js';
 import { launchGame, gameOptions, isRunning } from './gameactions.js';
 import { addGameFolder, addGameFiles, showGameLocation } from './filebrowser.js';
 import { screenshotViewer, infoDialog, optionsMenu } from './dialogs.js';
-import { tileArt } from './tiles.js';
+import { tileArt, youtubeMark } from './tiles.js';
 import { preparePicture } from './pictures.js';
 import { sliderHtml, setSlider, dragSlider } from './slider.js';
 import { sys, mediaCommand, mediaPosition, seekLocal, selectSession, appName, fmtTime } from '../system.js';
@@ -225,6 +225,7 @@ export class HubPanel {
     else if (item.type === 'xcloud') this.buildCloudApp('xcloud');
     else if (item.type === 'geforcenow') this.buildCloudApp('geforcenow');
     else if (item.type === 'explore') this.buildExplore(animate);
+    else if (item.type === 'youtube') this.buildYouTube();
     else if (item.type === 'media-empty') this.buildMediaEmpty();
     else if (item.type === 'nowplaying') this.buildNowPlaying();
     else this.buildWelcome();
@@ -540,6 +541,14 @@ export class HubPanel {
     const t1 = this.main.querySelector('.np-t1');
     if (t0) t0.textContent = fmtTime(pos);
     if (t1) t1.textContent = m.duration > 0 ? fmtTime(m.duration) : '';
+  }
+
+  buildYouTube() {
+    this.main.append(
+      h('div', { class: 'hub-logo-wrap' }, h('div', { class: 'yt-wordmark' }, youtubeMark(), h('span', { text: 'YouTube' })))
+    );
+    this.actionDefs = [{ label: 'Start', primary: true, run: () => this.host.openTV() }];
+    this.cardDefs = [];
   }
 
   buildMediaEmpty() {

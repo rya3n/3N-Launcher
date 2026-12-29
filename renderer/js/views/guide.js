@@ -32,6 +32,28 @@ export function guideCategory(router) {
         ],
       },
       {
+        label: 'Connect Spotify',
+        items: () => [
+          { type: 'header', label: 'Browse playlists and play music via Spotify Connect' },
+          { type: 'note', label: 'Create a free Spotify Developer app once to get a Client ID (no Client Secret needed). Browsing playlists works on any account; starting playback requires Spotify Premium.' },
+          step(1, 'Open the Spotify Developer Dashboard (button below) and sign in with your Spotify account.'),
+          step(2, 'Click Create app, give it a name, check Web API under APIs used, and add http://127.0.0.1:43821/callback as a Redirect URI.'),
+          step(3, 'Save the app and copy its Client ID.'),
+          step(4, 'Open Settings › Users and Accounts › Spotify, paste the Client ID, and choose Connect to Spotify.'),
+          { type: 'action', icon: 'external', label: 'Open Spotify Developer Dashboard', run: () => openBrowser('https://developer.spotify.com/dashboard', { title: 'Spotify Developer Dashboard' }) },
+          { type: 'action', icon: 'music', label: 'Go to Spotify Settings', run: go('users', 'Spotify') },
+        ],
+      },
+      {
+        label: 'YouTube TV',
+        items: () => [
+          { type: 'header', label: 'Watch YouTube TV on the Media tab' },
+          step(1, 'Switch to Media on the Home screen and select the YouTube tile.'),
+          step(2, 'Use the D-pad or left stick to browse, Select to confirm, Back to go back, and Options to exit. YouTube Volume is available inside the Quick Menu while YouTube is open.'),
+          step(3, 'YouTube TV runs inside its own WebView2 profile with uBlock Origin Lite loaded automatically when available.'),
+        ],
+      },
+      {
         label: 'Connect Discord',
         items: () => [
           { type: 'header', label: 'Control your voice call from the quick menu' },

@@ -2468,6 +2468,42 @@ html.font-sst .hub-title.big {
 .tr-grade-bronze { color: #d48c57; }
 .tr-grade-hidden { color: rgba(255, 255, 255, 0.55); }
 
+.tile-art.youtube-art { background: linear-gradient(150deg, #fff, #eaeaf0); }
+.yt-mark { display: block; width: 61%; }
+.yt-mark svg, .tile-art.special .yt-mark svg { display: block; width: 100%; height: auto; stroke: none; }
+.yt-wordmark { display: flex; align-items: center; gap: 1.9rem; font-size: 9.6rem; font-family: 'Arial Narrow', 'Segoe UI', sans-serif; font-weight: 700; letter-spacing: -.55rem; }
+.yt-wordmark .yt-mark { width: 10.4rem; }
+.home-view::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 86% 30%, #a6162b3d, transparent 62%);
+  opacity: 0;
+  transition: opacity calc(.45s * var(--spd)) var(--ease);
+}
+.home-view.youtube-selected::before { opacity: 1; }
+.yt-page {
+  display: grid;
+  place-items: center;
+  background: #0f0f0f;
+  opacity: 0;
+  transition: opacity calc(.24s * var(--spd)) var(--ease);
+}
+.yt-page.open { opacity: 1; }
+.yt-page.loading.open > .yt-mark { animation: ytStart calc(.48s * var(--spd)) var(--ease-out) both; }
+@keyframes ytStart {
+  from { opacity: 0; transform: scale(.89); }
+  to { opacity: 1; transform: scale(1); }
+}
+.yt-page .su-webview { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+.yt-page:not(.loading) > :not(.su-webview) { display: none; }
+.yt-page .yt-mark { width: 16rem; }
+.yt-status { position: absolute; top: 63%; font-size: 2.6rem; }
+.yt-hints { position: absolute; bottom: 5rem; right: 6rem; display: flex; gap: 2.4rem; font-size: 2.3rem; }
+.yt-close { position: absolute; top: 4rem; right: 6rem; font-size: 4rem; padding: 0 1.5rem; border-radius: 50%; }
+.yt-close:hover { background: white; color: #10131a; }
+
 /* Profile keypad adapted from ByTiku, issue #52. */
 .pc-overlay {
   position: fixed;

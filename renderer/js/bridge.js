@@ -118,6 +118,8 @@
     continueGame: 'game:continue',
     launchCancel: 'game:launchCancel',
     gamesRunning: 'games:running',
+    tvState: 'tv:state',
+    closeTv: 'tv:close',
     overlayClosed: 'overlay:closed',
     overlayNavigate: 'overlay:navigate',
     launcherDrawn: 'launcher:drawn',
@@ -208,6 +210,14 @@
     discordDirectChats: 'discord:directChats',
     discordOpenChat: 'discord:openChat',
     discordCloseChat: 'discord:closeChat',
+    spotifyState: 'spotify:state',
+    spotifySetup: 'spotify:setup',
+    spotifyConnect: 'spotify:connect',
+    spotifyDisconnect: 'spotify:disconnect',
+    spotifyForget: 'spotify:forget',
+    spotifyPlaylists: 'spotify:playlists',
+    spotifyTracks: 'spotify:tracks',
+    spotifyPlay: 'spotify:play',
     discordOpenInDiscord: 'discord:openInDiscord',
 
     sysAvailable: 'sys:available',
@@ -272,7 +282,7 @@
     debugOpenFolder: 'debug:openFolder',
   };
 
-  const EVENTS = ['library:changed', 'scan:progress', 'notify', 'game:exited', 'game:running', 'cloud:running', 'window:state', 'settings:changed', 'discord:state', 'browser:open', 'steamfriends:state', 'achievements:changed', 'update:state', 'ytdlp:state', 'legendary:state', 'xbox:state', 'xbox:device', 'theme:fetch', 'navigate', 'pad:action', 'pad:stick', 'overlay:open', 'overlay:close', 'overlay:hidden', 'overlay:cover', 'overlay:reveal', 'overlay:toast', 'game:started', 'discord:message', 'discord:chat', 'passthrough:state', 'dualsense:state', 'storage:changed', 'capture:state', 'capture:saved', 'app:sleep', 'downloads:state', 'debug:sample'];
+  const EVENTS = ['library:changed', 'scan:progress', 'notify', 'game:exited', 'game:running', 'cloud:running', 'window:state', 'settings:changed', 'discord:state', 'spotify:state', 'tv:close', 'browser:open', 'steamfriends:state', 'achievements:changed', 'update:state', 'ytdlp:state', 'legendary:state', 'xbox:state', 'xbox:device', 'theme:fetch', 'navigate', 'pad:action', 'pad:stick', 'overlay:open', 'overlay:close', 'overlay:hidden', 'overlay:cover', 'overlay:reveal', 'overlay:toast', 'game:started', 'discord:message', 'discord:chat', 'passthrough:state', 'dualsense:state', 'storage:changed', 'capture:state', 'capture:saved', 'app:sleep', 'downloads:state', 'debug:sample'];
 
   // Answers that are raw bytes (theme music audio): an ArrayBuffer, or null.
   const BINARY = new Set(['theme:audio', 'theme:trackAudio']);
@@ -515,6 +525,36 @@
       HTMLElement.prototype.blur.call(el);
       webCall('focus', { id, on: false });
     };
+    el.freezeForOverlay = () => {
+      if (!el._made || el._dead || el._parked || !el._shown) return Promise.resolve();
+      return showSnapshot(el);
+    };
+    el.setParked = async (parked) => {
+      if (el._parked === parked) return;
+      el._parked = parked;
+      const box = el.parentElement;
+      if (box) box.classList.toggle('parked', parked);
+      if (!parked) {
+        el._sig = '';
+        startFollowing();
+        return;
+      }
+      if (!el._made || el._dead) return;
+      const rect = el._rect || [0, 0, Math.round(window.innerWidth * (window.devicePixelRatio || 1)), Math.round(window.innerHeight * (window.devicePixelRatio || 1))];
+      const radius = box ? parseFloat(getComputedStyle(box).borderTopLeftRadius) || 0 : 0;
+      const dpr = window.devicePixelRatio || 1;
+      el._shown = false;
+      el._sig = `${rect}|${radius}|false`;
+      await webCall('bounds', { id, rect, radius: Math.round(radius * dpr), visible: false }).catch(() => {});
+      await new Promise((r) => requestAnimationFrame(() => r()));
+    };
+    el.disposeGuest = () => {
+      if (el._made && !el._dead) {
+        el._dead = true;
+        webCall('destroy', { id }).catch(() => {});
+      }
+      webs.delete(id);
+    };
     webs.set(id, el);
     startFollowing();
   }
@@ -568,27 +608,30 @@
 
   async function showSnapshot(el) {
     if (el._snap || !el._shown) return;
-    const url = await webCall('snapshot', { id: el._id }).catch(() => null);
-    if (!url || el._snap) return;
-    const img = createElement.call(document, 'img');
-    img.src = url;
-    img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none;';
-    el.style.position = el.style.position || 'relative';
-    el.append(img);
-    el._snap = img;
-    await img.decode().catch(() => {});
+    if (el._snapPromise) return el._snapPromise;
+    el._snapPromise = (async () => {
+      const url = await webCall('snapshot', { id: el._id }).catch(() => null);
+      if (!url || el._snap || el._parked || el._dead) return;
+      const img = createElement.call(document, 'img');
+      img.src = url;
+      img.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none;';
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      el.append(img);
+      el._snap = img;
+      await img.decode().catch(() => {});
+    })().finally(() => {
+      el._snapPromise = null;
+    });
+    return el._snapPromise;
   }
 
   async function follow() {
     for (const el of [...webs.values()]) {
       if (!el.isConnected) {
-        if (el._made && !el._dead) {
-          el._dead = true;
-          webCall('destroy', { id: el._id });
-        }
-        webs.delete(el._id);
+        el.disposeGuest();
         continue;
       }
+      if (el._parked) continue;
       const src = el.getAttribute('src');
       const r = el.getBoundingClientRect();
       const dpr = window.devicePixelRatio || 1;
@@ -599,18 +642,23 @@
       const host = el.closest('#overlays > .overlay');
       const covered =
         box.classList.contains('loading') ||
-        [...document.querySelectorAll('#overlays > .overlay:not(.setup)')].some((o) => o !== host && !(host && host.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_PRECEDING));
+        [...document.querySelectorAll('#overlays > .overlay:not(.setup):not(.parked)')].some((o) => o !== host && !(host && host.compareDocumentPosition(o) & Node.DOCUMENT_POSITION_PRECEDING));
       const visible = r.width > 0 && r.height > 0 && opacityOf(el) > 0.999;
       const live = visible && !covered;
       const rect = [r.left * dpr, r.top * dpr, r.width * dpr, r.height * dpr].map(Math.round);
+      el._rect = rect;
       if (!el._made && src) {
         el._made = true;
         el._url = src;
-        webCall('create', { id: el._id, src, partition: el.getAttribute('partition') || '', ua: el.getAttribute('useragent') || '', rect, radius: Math.round(radius * dpr), visible: false });
+        webCall('create', { id: el._id, src, partition: el.getAttribute('partition') || '', ua: el.getAttribute('useragent') || '', rect, radius: Math.round(radius * dpr), visible: false }).then((ok) => {
+          if (!el.isConnected) return webCall('destroy', { id: el._id });
+          if (!ok) el.dispatchEvent(new Event('did-fail-load'));
+        }).catch(() => el.dispatchEvent(new Event('did-fail-load')));
         continue;
       }
       if (!el._made) continue;
       if (!live && el._shown && visible) await showSnapshot(el);
+      if (el._dead || el._parked) continue;
       const sig = `${rect}|${radius}|${live}`;
       if (sig !== el._sig) {
         el._sig = sig;
@@ -622,7 +670,7 @@
           requestAnimationFrame(() => requestAnimationFrame(() => img.remove()));
         }
       }
-      if (live) {
+      if (live && !box.classList.contains('yt-page')) {
         const ck = cursorKey(el, box);
         if (ck !== el._lastCursorKey) {
           el._lastCursorKey = ck;
@@ -636,7 +684,7 @@
     }
     // Only while there are pages to follow: otherwise this asked for every
     // frame (360 a second on a 360 Hz screen) for nothing, even in-game.
-    if (webs.size) requestAnimationFrame(follow);
+    if ([...webs.values()].some((el) => !el._parked)) requestAnimationFrame(follow);
     else following = false;
   }
   let following = false;
