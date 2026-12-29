@@ -586,14 +586,49 @@ pub fn any_epic_client_game_running(app: &AppHandle) -> bool {
     })
 }
 
-fn utc_ymdhms_to_ms(y: i64, mo: i64, d: i64, h: i64, mi: i64, se: i64, ms: i64) -> i64 {
+fn utc_ymdhms_to_ms(y: i64, mo: i64, d: i64, h: i64, mi: i64, se: i64, ms: i64) -> Option<i64> {
+    if !(1970..=9999).contains(&y)
+        || !(1..=12).contains(&mo)
+        || !(1..=31).contains(&d)
+        || !(0..=23).contains(&h)
+        || !(0..=59).contains(&mi)
+        || !(0..=60).contains(&se)
+        || !(0..=999).contains(&ms)
+    {
+        return None;
+    }
     let (y2, m2) = if mo <= 2 { (y - 1, mo + 9) } else { (y, mo - 3) };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
     let doy = (153 * m2 + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
-    ((days * 24 + h) * 60 + mi) * 60_000 + se * 1000 + ms
+    Some(((days * 24 + h) * 60 + mi) * 60_000 + se * 1000 + ms)
+}
+
+fn contains_app_token(haystack: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let hb = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(rel) = haystack[start..].find(needle) {
+        let pos = start + rel;
+        let end = pos + needle.len();
+        let before_ok = pos == 0 || {
+            let c = hb[pos - 1];
+            !c.is_ascii_alphanumeric() && c != b'_'
+        };
+        let after_ok = end == hb.len() || {
+            let c = hb[end];
+            !c.is_ascii_alphanumeric() && c != b'_'
+        };
+        if before_ok && after_ok {
+            return true;
+        }
+        start = pos + needle.len().max(1);
+    }
+    false
 }
 
 fn parse_epic_log_timestamp_ms(line: &str) -> Option<i64> {
@@ -621,7 +656,7 @@ fn parse_epic_log_timestamp_ms(line: &str) -> Option<i64> {
         } else {
             0
         };
-        return Some(utc_ymdhms_to_ms(y, mo, d, h, mi, se, ms));
+        return utc_ymdhms_to_ms(y, mo, d, h, mi, se, ms);
     }
     // EGL v2 ISO UTC format: YYYY-MM-DDTHH:MM:SS(.mmm...)Z
     if b.len() >= 20
@@ -644,7 +679,7 @@ fn parse_epic_log_timestamp_ms(line: &str) -> Option<i64> {
         } else {
             0
         };
-        return Some(utc_ymdhms_to_ms(y, mo, d, h, mi, se, ms));
+        return utc_ymdhms_to_ms(y, mo, d, h, mi, se, ms);
     }
     None
 }
@@ -661,7 +696,7 @@ fn classify_epic_cloud_log_tail(tail: &str, app_name: &str, since_ms: i64) -> Cl
             continue;
         }
         let lower = line.to_ascii_lowercase();
-        let mentions_app = !app_lc.is_empty() && lower.contains(&app_lc);
+        let mentions_app = contains_app_token(&lower, &app_lc);
         if !app_lc.is_empty()
             && (lower.contains("app_id=") || lower.contains("app_name="))
             && !mentions_app
@@ -710,11 +745,10 @@ fn classify_epic_cloud_log_tail(tail: &str, app_name: &str, since_ms: i64) -> Cl
             "category=cloudsync.started",
             "category=cloudsave.started",
         ];
-        if COMPLETE_MARKERS.iter().any(|m| lower.contains(m)) {
-            status = CloudSyncStatus::Complete;
-        } else if lower.contains("new_state=canlaunch")
-            && (mentions_app || status == CloudSyncStatus::InProgress)
-        {
+        let can_launch_complete = lower.contains("new_state=canlaunch")
+            && !lower.contains("old_state=running")
+            && (mentions_app || (app_lc.is_empty() && status == CloudSyncStatus::InProgress));
+        if COMPLETE_MARKERS.iter().any(|m| lower.contains(m)) || can_launch_complete {
             status = CloudSyncStatus::Complete;
         } else if ACTIVE_MARKERS.iter().any(|m| lower.contains(m))
             || (lower.contains("fcloudsavemanager")
@@ -756,7 +790,13 @@ fn read_epic_cloud_sync_probe(
     app_name: &str,
     since_ms: i64,
 ) -> (CloudSyncStatus, Option<u64>, Option<u64>) {
-    let local_app_data = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default());
+    let Ok(local_raw) = std::env::var("LOCALAPPDATA") else {
+        return (CloudSyncStatus::NoRecentActivity, None, None);
+    };
+    if local_raw.is_empty() {
+        return (CloudSyncStatus::NoRecentActivity, None, None);
+    }
+    let local_app_data = PathBuf::from(local_raw);
     let log_path = newest_epic_log_file(&local_app_data);
     let log_quiet_ms = log_path.as_deref().and_then(file_age_ms);
     let status = log_path
@@ -815,6 +855,9 @@ async fn wait_if_shutting_down_steam() {
         return;
     }
     for _ in 0..30 {
+        if STEAM_OWNERSHIP.lock().unwrap().shutting_down_pid != sd_pid {
+            break;
+        }
         let alive = tauri::async_runtime::spawn_blocking(move || {
             winapi::processes()
                 .iter()
@@ -946,6 +989,9 @@ async fn wait_if_shutting_down_epic() {
         return;
     }
     for _ in 0..30 {
+        if EPIC_OWNERSHIP.lock().unwrap().shutting_down_pid != sd_pid {
+            break;
+        }
         let alive = tauri::async_runtime::spawn_blocking(move || {
             winapi::processes()
                 .iter()
@@ -1325,7 +1371,7 @@ async fn perform_epic_idle_shutdown(
                 || !is_epic_owned()
                 || any_epic_client_game_running(&app)
                 || crate::games::launch_in_progress(&app)
-                || crate::epicdownloads::has_active_epic_downloads(&app)
+                || crate::epicdownloads::has_active_epic_downloads_fresh(&app).await
             {
                 return;
             }
@@ -1358,7 +1404,7 @@ async fn perform_epic_idle_shutdown(
         || setting(&app, "manageEpic") != true
         || any_epic_client_game_running(&app)
         || crate::games::launch_in_progress(&app)
-        || crate::epicdownloads::has_active_epic_downloads(&app)
+        || crate::epicdownloads::has_active_epic_downloads_fresh(&app).await
     {
         return;
     }
@@ -1389,7 +1435,7 @@ async fn perform_epic_idle_shutdown(
         || setting(&app, "manageEpic") != true
         || any_epic_client_game_running(&app)
         || crate::games::launch_in_progress(&app)
-        || crate::epicdownloads::has_active_epic_downloads(&app)
+        || crate::epicdownloads::has_active_epic_downloads_fresh(&app).await
     {
         return;
     }
@@ -1441,13 +1487,18 @@ async fn perform_epic_idle_shutdown(
 
     // Stage 2: Epic often ignores WM_CLOSE by minimizing to tray. Only force-close
     // the exact PID we launched after re-checking all safety guards.
+    let still_owned_same_pid = {
+        let s = EPIC_OWNERSHIP.lock().unwrap();
+        s.owned && s.gen == own_gen && s.pid == epid
+    };
     if !exited
+        && still_owned_same_pid
         && EPIC_SHUTDOWN_GEN.load(Ordering::SeqCst) == gen
         && !STOPPED.load(Ordering::SeqCst)
         && setting(&app, "manageEpic") == true
         && !any_epic_client_game_running(&app)
         && !crate::games::launch_in_progress(&app)
-        && !crate::epicdownloads::has_active_epic_downloads(&app)
+        && !crate::epicdownloads::has_active_epic_downloads_fresh(&app).await
         && is_owned_process_alive(true, epid, "EpicGamesLauncher.exe", &last_procs)
     {
         forced = true;
@@ -1638,6 +1689,7 @@ pub fn shutdown(app: &AppHandle) {
     SHUTDOWN_GEN.fetch_add(1, Ordering::SeqCst);
     EPIC_SHUTDOWN_GEN.fetch_add(1, Ordering::SeqCst);
 
+    crate::epicdownloads::refresh_sync();
     let game_running = !launcher(app).monitor.is_empty() || crate::cloudgaming::any_running();
     let state = crate::steamdownloads::public_state(app);
     let items = state["items"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
@@ -1658,7 +1710,11 @@ pub fn shutdown(app: &AppHandle) {
         s.clear();
         prev
     };
-    *EPIC_PENDING_CLOUD.lock().unwrap() = None;
+    let epic_cloud_pending = EPIC_PENDING_CLOUD
+        .lock()
+        .unwrap()
+        .take()
+        .is_some_and(|p| crate::util::now_ms() - p.exit_ms < CLOUD_MAX_WAIT_MS as i64);
 
     let procs = winapi::processes();
     let started_steam_alive = is_owned_steam_alive(steam_owned, steam_pid, &procs);
@@ -1666,7 +1722,12 @@ pub fn shutdown(app: &AppHandle) {
         is_owned_process_alive(epic_owned, epic_pid, "EpicGamesLauncher.exe", &procs);
 
     let close_steam = should_close_store(manage_steam, started_steam_alive, game_running, steam_dl);
-    let close_epic = should_close_store(manage_epic, started_epic_alive, game_running, epic_dl);
+    let close_epic = should_close_store(
+        manage_epic,
+        started_epic_alive,
+        game_running,
+        epic_dl || epic_cloud_pending,
+    );
 
     // Restore EcoQoS/priority on both Steam and Epic helpers so graceful shutdown isn't throttled.
     let restore_pids: Vec<u32> = {
@@ -1994,6 +2055,22 @@ mod tests {
     }
 
     #[test]
+    fn contains_app_token_respects_boundaries() {
+        assert!(!contains_app_token(
+            "category=library.productstatechanged app_id=ns:it:othergame",
+            "cat"
+        ));
+        assert!(contains_app_token(
+            "category=library.productstatechanged app_id=ns:it:cat",
+            "cat"
+        ));
+        assert!(contains_app_token(r#"app_name="cat" outcome=ok"#, "cat"));
+        assert!(!contains_app_token("app_id=ns:it:catalog", "cat"));
+        assert!(!contains_app_token("app_id=ns:it:cat_demo", "cat"));
+        assert!(!contains_app_token("anything", ""));
+    }
+
+    #[test]
     fn parse_epic_log_timestamp_supports_v2_iso_and_v1_unreal() {
         assert_eq!(
             parse_epic_log_timestamp_ms("2026-12-05T20:19:51.676053Z  INFO x"),
@@ -2007,6 +2084,8 @@ mod tests {
             parse_epic_log_timestamp_ms("[2026.12.05-20.19.51:676][  0]LogCloudSave: test"),
             Some(1_796_501_991_676)
         );
+        assert_eq!(parse_epic_log_timestamp_ms("2026-99-99T99:99:99Z INFO x"), None);
+        assert_eq!(parse_epic_log_timestamp_ms("[2026.13.40-25.00.00:000] x"), None);
         assert_eq!(parse_epic_log_timestamp_ms("not a timestamp line"), None);
     }
 
@@ -2022,9 +2101,30 @@ mod tests {
             CloudSyncStatus::NoRecentActivity
         );
 
+        // Short codename "Cat" must not match "category=" on OtherGame lines.
+        let short_codename = "2026-12-29T20:00:02.000Z INFO: category=Library.ProductStateChanged new_state=CloudSyncing app_id=ns:it:OtherGame\n";
+        assert_eq!(
+            classify_epic_cloud_log_tail(short_codename, "Cat", base_ts),
+            CloudSyncStatus::NoRecentActivity
+        );
+
+        // Running -> CanLaunch must NOT falsely report Complete.
+        let running_exit = "2026-12-29T20:00:02.000Z INFO: ProductState transition old_state=Running new_state=CanLaunch app_id=ns:it:Fortnite\n";
+        assert_eq!(
+            classify_epic_cloud_log_tail(running_exit, "Fortnite", base_ts),
+            CloudSyncStatus::NoRecentActivity
+        );
+
         let v2_syncing = "2026-12-29T20:00:03.000Z INFO: ProductState transition old_state=Running new_state=CloudSyncing app_id=ns:it:Fortnite\n";
         assert_eq!(
             classify_epic_cloud_log_tail(v2_syncing, "Fortnite", base_ts),
+            CloudSyncStatus::InProgress
+        );
+
+        // Running -> CanLaunch while syncing must stay InProgress.
+        let v2_still_syncing = format!("{v2_syncing}{running_exit}");
+        assert_eq!(
+            classify_epic_cloud_log_tail(&v2_still_syncing, "Fortnite", base_ts),
             CloudSyncStatus::InProgress
         );
 

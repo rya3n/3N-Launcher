@@ -98,6 +98,12 @@ pub fn available() -> bool {
     base().join("logs").is_dir()
 }
 
+pub fn refresh_sync() {
+    if available() {
+        read_log();
+    }
+}
+
 pub fn has_active_epic_downloads(app: &AppHandle) -> bool {
     if !available() || !launcher_running(app) {
         return false;
@@ -108,6 +114,32 @@ pub fn has_active_epic_downloads(app: &AppHandle) -> bool {
         .products
         .values()
         .any(|p| matches!(status_of(&p.state), Some("downloading" | "installing" | "queued")))
+}
+
+pub async fn has_active_epic_downloads_fresh(app: &AppHandle) -> bool {
+    if !available() {
+        return false;
+    }
+    let _ = tauri::async_runtime::spawn_blocking(read_log).await;
+    let has_active = STATE
+        .lock()
+        .unwrap()
+        .products
+        .values()
+        .any(|p| matches!(status_of(&p.state), Some("downloading" | "installing" | "queued")));
+    if !has_active {
+        return false;
+    }
+    if launcher_running(app) {
+        return true;
+    }
+    tauri::async_runtime::spawn_blocking(|| {
+        crate::winapi::processes()
+            .iter()
+            .any(|(_, _, n)| n.eq_ignore_ascii_case("EpicGamesLauncher.exe"))
+    })
+    .await
+    .unwrap_or(false)
 }
 
 pub fn start(app: &AppHandle) {

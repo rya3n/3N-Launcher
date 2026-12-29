@@ -145,7 +145,7 @@ pub async fn launch_game(app: &AppHandle, sys: &Arc<SystemBridge>, g: &Value, pr
         "uri" => {
             if target.to_ascii_lowercase().starts_with("steam://") {
                 crate::store_manager::note_steam_game_launch(app).await;
-            } else if target.starts_with("com.epicgames.launcher://") {
+            } else if target.to_ascii_lowercase().starts_with("com.epicgames.launcher://") {
                 crate::store_manager::note_epic_uri_launch(app).await;
             }
             crate::winapi::open_external(&target);
