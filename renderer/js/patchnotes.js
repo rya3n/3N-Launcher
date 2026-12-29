@@ -7,6 +7,28 @@
 // The text is English, translated like the rest of the interface (t()).
 
 export const NOTES = {
+  '2.3.0': {
+    from: '2.2.0',
+    summary: [
+      ['YouTube TV 4K60 & Spotify Connect', 'Dedicated YouTube TV app on the Media tab with uBlock Origin Lite and Quick Menu volume, plus Spotify Connect playlists in Music.'],
+      ['PS5 Web Browser & Steam Store Trailers', 'Built-in PS5-style WebView2 browser with controller zoom and clipboard, plus muted auto-playing Steam Store trailers with HLS support.'],
+      ['GOG Galaxy, Non-Steam Achievements & Profiles', 'GOG Galaxy library scanning and DRM-free launch, GOG/Epic/Achievement Watcher trophies, shortcut playtime, and linked Steam accounts per profile.'],
+      ['Custom Appearance, Wi-Fi Manager & Ultrawide', 'Custom theme colors/rays/particles, 4-digit profile PIN, built-in Wi-Fi settings, configurable 5–12 library columns, and Win32 window restore fallback.'],
+    ],
+    sections: [
+      {
+        id: 'highlights',
+        icon: 'sparkle',
+        title: 'Highlights',
+        items: [
+          ['YouTube TV 4K60 & Spotify Connect', 'Added YouTube TV in an isolated WebView2 profile (TVWebView) with SHA-256 verified uBlock Origin Lite, 4K60 MSE compatibility and Quick Menu volume control, plus official Spotify Connect OAuth PKCE (DPAPI-protected tokens) for browsing and playing playlists from the Music panel.'],
+          ['PS5 Web Browser & Steam Store Trailers', 'Added a PS5-style built-in web browser (persist:browser) with L3/R3 zoom, on-screen keyboard and clipboard actions, plus Steam Store video trailers (MP4/WebM/HLS CMAF) with muted previews, audio toggle (X), fullscreen (Y), and automatic ambient music pausing.'],
+          ['GOG Galaxy, Non-Steam Achievements & Profiles', 'Added GOG Galaxy scanning, DRM-free direct launch and storage support, non-Steam achievements (GOG SQLite, Epic EOS via Legendary, and Achievement Watcher formats), Steam non-Steam shortcut playtime (shortcuts.vdf), per-profile linked Steam accounts, and Win32 restore fallback (#69).'],
+          ['Custom Appearance, Wi-Fi Manager & Ultrawide', 'Added custom background/ray/particle color controls in Appearance, optional 4-digit profile passcode PIN, built-in Wi-Fi network manager in Settings, configurable library/store columns (Auto or 5–12 for ultrawide monitors), and the disappearing logo worker fix (#66).'],
+        ],
+      },
+    ],
+  },
   '2.2.0': {
     from: '2.1.0',
     summary: [
