@@ -207,11 +207,16 @@ pub fn keep_main_topmost(app: &AppHandle) -> bool {
 /// Temporarily allow intentional Steam windows opened by the user from the launcher
 /// (e.g. Downloads, Friends, Install dialog, steam:// links).
 pub fn allow_steam_window(app: &AppHandle, duration_ms: i64) {
+    crate::store_manager::cancel_steam_shutdown();
     let until = now_ms() + duration_ms;
     launcher(app)
         .games
         .allow_steam_until
         .fetch_max(until, Ordering::SeqCst);
+}
+
+pub fn steam_window_allowed(app: &AppHandle) -> bool {
+    now_ms() < launcher(app).games.allow_steam_until.load(Ordering::SeqCst)
 }
 
 /// True while a game launch cover, watcher, or window handoff is active.
@@ -791,6 +796,9 @@ pub fn on_ended(app: &AppHandle, id: &str, minutes: i64) {
     }
     send(app, "game:exited", json!({ "id": id, "minutes": minutes, "shortLived": minutes < 1 }));
     restore_on_exit(app);
+    if let Some(appid) = library::find(app, id).and_then(|g| crate::store_manager::steam_appid_for_game(&g)) {
+        crate::store_manager::on_steam_game_ended(app, appid);
+    }
 }
 
 /* ---------------------------------------------------------------- */

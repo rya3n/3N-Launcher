@@ -180,6 +180,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         "profile:steamView" => crate::steamowned::profile_view(&app, arg(&args, 0).as_str().unwrap_or("view")).await,
         "profile:steamOpen" => {
             games::allow_steam_window(&app, 6000);
+            crate::store_manager::release_steam_ownership();
             winapi::open_external("steam://open/main");
             Ok(Value::Null)
         }
@@ -976,6 +977,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         "steamfriends:forget" => Ok(steamfriends::forget(&app)),
         "steamfriends:open" => {
             games::allow_steam_window(&app, 6000);
+            crate::store_manager::release_steam_ownership();
             steamfriends::open(&app, &arg_str(&args, 0), &arg(&args, 1)).await
         }
         "achievements:get" => crate::achievements::get(&app, &arg_str(&args, 0), &arg(&args, 1)).await,
@@ -1128,6 +1130,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
         }
         "downloads:openSteam" => {
             games::allow_steam_window(&app, 6000);
+            crate::store_manager::release_steam_ownership();
             winapi::open_external("steam://open/downloads");
             Ok(Value::Null)
         }
@@ -1213,6 +1216,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             if matches!(url.as_str(), "ms-settings:nightlight" | "ms-settings:network-wifi" | "ms-settings:network-status" | "ms-settings:privacy-location") || ALLOWED.is_match(&url) {
                 if url.to_ascii_lowercase().starts_with("steam://") {
                     games::allow_steam_window(&app, 6000);
+                    crate::store_manager::release_steam_ownership();
                 }
                 winapi::open_external(&url);
             }

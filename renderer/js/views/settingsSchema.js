@@ -1622,7 +1622,7 @@ export function buildSchema(router) {
             onOff(
               'manageSteam',
               'Manage & Optimize Steam',
-              'Start Steam silently in lightweight mode (-nochatui -nofriendsui) when the launcher opens, reduce RAM and CPU use of Steam web helpers in the background, and close Steam cleanly when you exit the launcher (only if the launcher started it). Tip: turn off “Run Steam when my computer starts” inside Steam.'
+              'Keep Steam closed until you launch a Steam game or start a Steam download. Starts Steam silently in lightweight mode (-nochatui -nofriendsui) on demand, reduces RAM and CPU use of Steam web helpers, and closes Steam cleanly after downloads finish or after Steam Cloud saves sync when you exit a game (only if the launcher started it). Tip: turn off “Run Steam when my computer starts” inside Steam.'
             ),
             onOff(
               'manageEpic',
