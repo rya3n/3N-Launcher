@@ -16,7 +16,8 @@ import { BootStage } from '../ui/bootstage.js';
 import { COLD_START } from '../ui/coldboot.js';
 import { WhatsNew } from '../ui/whatsnew.js';
 import { optionsMenu, confirmDialog, textDialog } from '../ui/dialogs.js';
-import { profiles, activeProfileId, useProfile, addProfile, updateProfile, removeProfile, pickProfileImage } from '../profiles.js';
+import { promptUnlockPasscode, manageProfilePasscode } from '../ui/passcode.js';
+import { hasPasscode, profiles, activeProfileId, useProfile, addProfile, updateProfile, removeProfile, pickProfileImage } from '../profiles.js';
 import { t } from '../i18n.js';
 import { powerOptions } from '../power.js';
 
@@ -250,7 +251,7 @@ class Welcome {
     const keep = new Map((this.itemEls || []).map((el) => [el._key, el]));
     this.itemEls = this.items.map((it, i) => {
       let el = keep.get(it.key);
-      const sig = it.profile ? `${it.profile.name}|${it.profile.avatar}|${it.profile.image}` : 'add';
+      const sig = it.profile ? `${it.profile.name}|${it.profile.avatar}|${it.profile.image}|${hasPasscode(it.profile)}` : 'add';
       if (!el || el._sig !== sig) {
         if (el) el.remove();
         const av = h('button', {
@@ -349,12 +350,34 @@ class Welcome {
       return;
     }
     this.busy = true;
-    this.leaving = true;
+    const reduce = document.body.classList.contains('reduce-motion');
+    const protectedUser = hasPasscode(it.profile);
+    const restore = () => {
+      this.el.classList.remove('chosen', 'out');
+      this.leaving = this.busy = false;
+      this.render(false);
+    };
     sfx.select();
+    this.el.classList.add('chosen');
+    if (!reduce) await sleep(125);
+    this.el.classList.add('out');
+    if (!reduce) await sleep(235);
+    if (protectedUser && !(await promptUnlockPasscode(it.profile, { inline: true }))) {
+      restore();
+      return;
+    }
+    this.leaving = true;
     this.picked();
     if (it.profile.id !== activeProfileId()) await useProfile(it.profile.id);
     this.offSettings();
-    await this.leave();
+    if (!protectedUser) {
+      await sleep(reduce ? 0 : 85);
+      this.stage.dimParticles();
+      await sleep(reduce ? 0 : 380);
+    } else {
+      this.stage.dimParticles();
+      await sleep(reduce ? 0 : 300);
+    }
     this.resolve();
   }
 
@@ -380,6 +403,7 @@ class Welcome {
         { label: 'Choose Picture…', icon: 'image', run: () => pickProfileImage(p.id) },
         p.image ? { label: 'Remove Picture', icon: 'close', run: () => (api.removeProfileImage(p.image).catch(() => {}), updateProfile(p.id, { image: null })) } : null,
         { label: 'Change Color', icon: 'sliders', run: () => updateProfile(p.id, { avatar: ((p.avatar || 0) + 1) % AVATARS.length }) },
+        { label: hasPasscode(p) ? 'Login Passcode' : 'Set Login Passcode', icon: 'lock', run: () => manageProfilePasscode(p, anchor) },
         profiles().length > 1
           ? {
               label: 'Delete User',

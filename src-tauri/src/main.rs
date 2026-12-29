@@ -26,6 +26,7 @@ mod legendary;
 mod library;
 mod metadata;
 mod monitor;
+mod network;
 mod obs;
 mod overlay;
 mod protocol;
@@ -161,15 +162,24 @@ pub fn blank_url() -> WebviewUrl {
 #[tauri::command]
 async fn ipc(app: tauri::AppHandle, webview: tauri::Webview, channel: String, args: Vec<Value>) -> Result<Value, String> {
     let mut args = args;
-    args.iter_mut().for_each(util::app_urls);
     let from = webview.label().to_string();
+    let network = channel.starts_with("network:");
+    if network && (from != "main" || !webview.url().is_ok_and(|url| stay_in_app(&url))) {
+        return Err("Only available from launcher settings.".into());
+    }
+    // SSIDs and passphrases are literal data, including any URL-like strings.
+    if !network {
+        args.iter_mut().for_each(util::app_urls);
+    }
     let started = std::time::Instant::now();
     let mut r = ipc::dispatch(app, from.clone(), &channel, args).await;
-    if debug::on() {
+    if !network && debug::on() {
         debug::ipc(&from, &channel, started, &r);
     }
-    if let Ok(v) = &mut r {
-        util::web_urls(v);
+    if !network {
+        if let Ok(v) = &mut r {
+            util::web_urls(v);
+        }
     }
     r
 }

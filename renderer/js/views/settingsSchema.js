@@ -11,6 +11,9 @@ import { ytdlp, loadYtdlp } from '../thememusic.js';
 import { epicItems, loadEpic } from '../epic.js';
 import { xboxItems, loadXbox } from '../xbox.js';
 import { AVATARS } from '../ui/avatar.js';
+import { designRows } from './designPicker.js';
+import { networkCategory } from './network.js';
+import { profileRows } from './profileSettings.js';
 import { guideCategory } from './guide.js';
 import { openSoundStore } from './soundstore.js';
 import { withBuiltinPacks } from '../sound.js';
@@ -1020,6 +1023,7 @@ export function buildSchema(router) {
   };
   const cats = [
     guideCategory(router),
+    networkCategory,
     notificationsCategory(),
     {
       id: 'library',
@@ -1121,6 +1125,16 @@ export function buildSchema(router) {
                 { value: 'capsule', label: 'Box Art' },
                 { value: 'banner', label: 'Banner' },
                 { value: 'grid', label: 'SteamGridDB Square' },
+              ],
+            },
+            {
+              type: 'choice',
+              key: 'libraryColumns',
+              label: 'Grid Columns',
+              desc: 'Automatically adds columns on ultrawide displays (21:9, 32:9), or choose a fixed column count for the Game Library and Steam Store.',
+              options: [
+                { value: 'auto', label: 'Automatic' },
+                ...[5, 6, 7, 8, 9, 10, 12].map((n) => ({ value: n, label: String(n) })),
               ],
             },
             {
@@ -1491,12 +1505,14 @@ export function buildSchema(router) {
               desc: 'Pick a design from your favourite generation of PlayStation, as in the PS5’s 30th Anniversary update. It changes the background light and the colours, and the art on Home and the quick menu. Sound effects stay as set in Sound › Sound Effects.',
             },
             // With a design picked: what else it may change.
-            ...(appearance() === 'ps5'
-              ? []
-              : [
-                  onOff('designFocus', 'Design Colours on Focus and Menus', 'Also colour the focus, its glint, and menus such as a game’s Options in the design’s colours. The PS5 keeps these as in its own design.'),
-                  { ...onOff('designBanner', 'Design Art on Home', 'Show the design’s band across the top of Home, behind the tiles and the game’s art.'), get: designBannerOn, set: (v) => setSetting('designBanner', v) },
-                ]),
+            ...(appearance() === 'custom'
+              ? designRows()
+              : appearance() === 'ps5'
+                ? []
+                : [
+                    onOff('designFocus', 'Design Colours on Focus and Menus', 'Also colour the focus, its glint, and menus such as a game’s Options in the design’s colours. The PS5 keeps these as in its own design.'),
+                    { ...onOff('designBanner', 'Design Art on Home', 'Show the design’s band across the top of Home, behind the tiles and the game’s art.'), get: designBannerOn, set: (v) => setSetting('designBanner', v) },
+                  ]),
           ],
         },
         {
@@ -1576,6 +1592,7 @@ export function buildSchema(router) {
           label: 'Profile',
           items: () => [
             { type: 'text', key: 'profileName', label: 'Profile Name' },
+            ...profileRows(),
             {
               type: 'choice',
               key: 'avatar',

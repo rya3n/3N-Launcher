@@ -2236,7 +2236,7 @@ html.font-sst .gh-name {
   top: 39rem;
   left: 17.4rem;
   display: grid;
-  grid-template-columns: repeat(5, 29.6rem);
+  grid-template-columns: repeat(var(--lib-cols, 5), var(--lib-tile, 29.6rem));
   gap: 2.5rem;
   pointer-events: none;
   opacity: 0;
@@ -2467,3 +2467,310 @@ html.font-sst .hub-title.big {
 .tr-grade-silver { color: #cfd6df; }
 .tr-grade-bronze { color: #d48c57; }
 .tr-grade-hidden { color: rgba(255, 255, 255, 0.55); }
+
+/* Profile keypad adapted from ByTiku, issue #52. */
+.pc-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #10131c;
+  opacity: 0;
+  transition: opacity 0.24s var(--ease);
+}
+
+.pc-overlay.open {
+  opacity: 1;
+}
+
+/* Welcome keeps its one live BootStage behind both steps. */
+.pc-overlay.pc-inline {
+  background: transparent;
+  transition: opacity .19s ease-out;
+}
+
+.pc-overlay.pc-inline .pc-header {
+  top: 7.2rem;
+  left: 9.6rem;
+  font-size: 4.4rem;
+  font-weight: 300;
+}
+
+.pc-overlay.pc-inline .pc-stage {
+  position: absolute;
+  top: 35.6rem;
+  left: 50%;
+  margin: 0 0 0 -42.6rem;
+  transform: scale(.94);
+  transform-origin: 50% 40%;
+  transition: transform .24s var(--ease-out);
+}
+
+.pc-overlay.pc-inline.open .pc-stage { transform: none; }
+.pc-overlay.pc-inline .pc-body { gap: 16.4rem; }
+.pc-overlay.pc-inline .pc-user { width: 26rem; margin-top: .5rem; gap: 1.6rem; }
+.pc-inline .pc-user .pc-av-circle { width: 26rem; height: 26rem; box-shadow: none; }
+.pc-inline .pc-av-circle .pc-avatar { font-size: 26rem; }
+.pc-inline .pc-user .pc-uname { font-weight: 300; }
+.pc-inline .pc-body .pc-pad-col { width: 43.2rem; }
+.pc-inline .pc-pad-col .pc-slots { gap: 1.2rem; margin-bottom: 2rem; }
+.pc-inline .pc-slots .pc-slot { height: 8rem; }
+.pc-inline .pc-slots.ok .pc-slot { border-bottom-color: #ffffff60; }
+.pc-inline .pc-slots .pc-slot.filled .pc-star { color: #fff; width: 3.2rem; height: 3.2rem; }
+.pc-overlay.pc-inline .pc-keypad {
+  background: rgba(5, 6, 12, .29);
+  border: none;
+  box-shadow: none;
+  height: 38rem;
+  padding: 2.2rem 2.6rem;
+  grid-template-rows: repeat(4, 1fr);
+  row-gap: 0;
+}
+.pc-inline .pc-key .pc-knum { font-size: 2.9rem; font-weight: 400; }
+.pc-inline .pc-hints { display: none; }
+.pc-inline .pc-error { width: 56rem; text-align: center; }
+/* A short dissolve in place. The header lingers after the pad is gone. */
+.pc-overlay.pc-inline.unlocked :is(.pc-stage, .pc-header) {
+  opacity: 0;
+  transition: opacity .065s linear .035s;
+}
+.pc-overlay.pc-inline.unlocked .pc-header { transition-duration: .125s; }
+.pc-overlay.pc-inline.closing .pc-stage { transform: none; }
+
+.pc-header {
+  position: absolute;
+  top: 5.2rem;
+  left: 5.8rem;
+  font-size: 4.4rem;
+  font-weight: 300;
+  letter-spacing: -0.015em;
+  color: rgba(255, 255, 255, 0.9);
+  text-shadow: 0 0.2rem 1.4rem rgba(0, 0, 0, 0.35);
+}
+
+.pc-stage {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-top: 4.6rem;
+  transform: translateY(1.4rem) scale(0.985);
+  transition: transform 0.28s var(--ps5-blast);
+}
+
+.pc-overlay.open .pc-stage {
+  transform: none;
+}
+
+.pc-prompt {
+  font-size: 2.75rem;
+  font-weight: 300;
+  color: rgba(255, 255, 255, 0.88);
+  text-align: center;
+  margin-bottom: 6.2rem;
+}
+
+.pc-body {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 11.4rem;
+}
+
+.pc-user {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2.2rem;
+  margin-top: 2.4rem;
+  min-width: 24rem;
+}
+
+.pc-av-circle {
+  width: 22rem;
+  height: 22rem;
+  border-radius: 50%;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 1.4rem 4rem rgba(0, 0, 0, 0.48);
+  display: grid;
+  place-items: center;
+}
+
+.pc-avatar {
+  font-size: 9rem;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+}
+
+.pc-uname {
+  font-size: 2.55rem;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.86);
+  text-align: center;
+  max-width: 28rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pc-pad-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 44rem;
+}
+
+/* 4 horizontal underline slots with PS5 asterisk & active glossy highlight */
+.pc-slots {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 1.8rem;
+  width: 100%;
+  margin-bottom: 2.2rem;
+}
+
+.pc-slots.error {
+  animation: pcShake 0.44s ease-in-out;
+}
+
+@keyframes pcShake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-1.3rem); }
+  36% { transform: translateX(1.2rem); }
+  54% { transform: translateX(-0.9rem); }
+  72% { transform: translateX(0.7rem); }
+  88% { transform: translateX(-0.35rem); }
+}
+
+.pc-slot {
+  --fx-gap: .18rem;
+  --fx-w: .23rem;
+  --fx-r: .36rem;
+  height: 7.4rem;
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-bottom: .28rem solid rgba(255,255,255,.26);
+  transition: border-color .16s;
+}
+
+.pc-slot.filled {
+  border-bottom-color: rgba(255, 255, 255, 0.44);
+}
+
+.pc-slots.ok .pc-slot {
+  border-bottom-color: #7ccbff;
+}
+
+.pc-slots.error .pc-slot {
+  border-bottom-color: #ff6b6b;
+}
+
+.pc-star {
+  width: 2.8rem;
+  height: 2.8rem;
+  opacity: 0;
+  color: white;
+  transition: opacity .08s linear;
+}
+.pc-star svg { width: 100%; height: 100%; display: block; }
+.pc-slot.filled .pc-star { opacity: 1; transition-duration: .22s; }
+.pc-slots.ok .pc-slot.filled .pc-star { color: #8dd3ff; }
+
+.pc-slots.error .pc-slot.filled .pc-star {
+  color: #ff8080;
+}
+
+/* Dark translucent 3x4 keypad panel exactly like PS5 */
+.pc-keypad {
+  width: 100%;
+  padding: 3.2rem 3.4rem 3rem;
+  background: rgba(12, 14, 20, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  border-radius: 0.35rem;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  row-gap: 3rem;
+  column-gap: 1.8rem;
+  box-shadow: 0 1.4rem 3.6rem rgba(0, 0, 0, 0.36);
+}
+
+.pc-key,
+.pc-key:hover,
+.pc-key:active,
+.pc-key:focus,
+.pc-key:focus-visible {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 0.8rem;
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  outline: none;
+  color: #fff;
+  cursor: pointer;
+  transform: none;
+  filter: none;
+  opacity: 1;
+  transition: none;
+  animation: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pc-key-zero {
+  grid-column: 2;
+}
+
+.pc-knum {
+  font-size: 3.1rem;
+  font-weight: 500;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.94);
+  min-width: 1.9rem;
+  text-align: right;
+}
+
+.pc-kbadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pc-kbadge > svg.ic.ps5 { width: 3.65rem; height: 3.65rem; color: #ffffffdc; }
+.pc-kbadge .pc-up { rotate: -90deg; }
+.pc-kbadge .pc-down { rotate: 90deg; }
+.pc-fallback {
+  display: grid;
+  place-items: center;
+  min-width: 3.5rem;
+  height: 2.9rem;
+  border-radius: .6rem;
+  font-size: 1.8rem;
+  color: #141622;
+  background: #ffffffd9;
+}
+
+.pc-error {
+  margin-top: 2rem;
+  min-height: 2.5rem;
+  font-size: 1.95rem;
+  font-weight: 400;
+  color: #ff8484;
+  text-align: center;
+}
+
+.pc-hints {
+  position: absolute;
+  right: 6.4rem;
+  bottom: 4.8rem;
+  font-size: 1.9rem;
+}

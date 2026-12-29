@@ -914,6 +914,11 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             };
             Ok(l.system.set_brightness(crate::util::num(&arg(&args, 0)), index).await)
         }
+        "network:status" => Ok(crate::network::status()),
+        "network:wifi" => {
+            let request = args.into_iter().next().unwrap_or_default();
+            tauri::async_runtime::spawn_blocking(move || crate::network::wifi(request)).await.map_err(|_| "Wi-Fi request failed.")?
+        }
         "sys:nightLight" => l.system.request("readWindowsNightLight", json!({}), 8000).await,
         "sys:setNightLight" => l.system.request("setWindowsNightLight", json!({ "value": arg(&args, 0) }), 8000).await,
         "sys:hdr" => l.system.request("hdr", json!({}), 8000).await,
@@ -1179,7 +1184,7 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
                 Regex::new(r"^(steam://|discord://|com\.epicgames\.launcher://(store|apps)/|https://(store\.steampowered\.com|store\.epicgames\.com|www\.xbox\.com/play|play\.geforcenow\.com|www\.steamgriddb\.com|discord\.com/developers|steamcommunity\.com/dev/apikey|github\.com/nefarius/HidHide|github\.com/Alia5/VIIPER|github\.com/(rya3n|snesrev|HarbourMasters|Zelda64Recomp|hedge-dev|arisqz)/|obsproject\.com)/?)").unwrap()
             });
             let url = s_or_empty(&arg(&args, 0));
-            if url == "ms-settings:nightlight" || ALLOWED.is_match(&url) {
+            if matches!(url.as_str(), "ms-settings:nightlight" | "ms-settings:network-wifi" | "ms-settings:network-status" | "ms-settings:privacy-location") || ALLOWED.is_match(&url) {
                 if url.to_ascii_lowercase().starts_with("steam://") {
                     games::allow_steam_window(&app, 6000);
                 }

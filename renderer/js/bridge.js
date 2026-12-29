@@ -225,6 +225,8 @@
     setAudioInput: 'sys:setAudioInput',
     getBrightness: 'sys:brightness',
     setBrightness: 'sys:setBrightness',
+    networkStatus: 'network:status',
+    wifi: 'network:wifi',
     getNightLight: 'sys:nightLight',
     setNightLight: 'sys:setNightLight',
     getHdr: 'sys:hdr',
@@ -285,7 +287,7 @@
         throw e instanceof Error ? e : new Error(typeof e === 'string' ? e : (e && e.message) || String(e));
       });
     // Debug mode (debug.js) times every request.
-    const own = channel.startsWith('debug:');
+    const own = channel.startsWith('debug:') || channel.startsWith('network:');
     api[name] = (...args) => {
       const tap = !own && window.__ipcTap;
       if (!tap) return call(...args);

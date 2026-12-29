@@ -556,7 +556,7 @@ async function main() {
   // The first-time setup comes first (and again after its language step reloads the window).
   const resumeSetup = reopen && typeof reopen.setup === 'number' ? reopen.setup : null;
   const needSetup = resumeSetup !== null || !state.settings.setupDone;
-  const welcome = state.settings.welcomeScreen !== false && !reopen && !needSetup;
+  const welcome = !needSetup && (!!state.settings.profilePasscodeHash || (state.settings.welcomeScreen !== false && !reopen));
   // The PS5's cold boot: when Windows started the launcher (the Run key's
   // --autostart), not when it's opened by hand; and once when this intro is
   // new to the install (INTRO): a new install's first start, where it leads
