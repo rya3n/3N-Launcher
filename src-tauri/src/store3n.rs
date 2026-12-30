@@ -459,13 +459,6 @@ fn search_score(entry: &CatalogEntry, q_lower: &str) -> i32 {
     };
     let slug_alias = match entry.slug {
         "donkey-kong-country" => "dkc",
-        "super-mario-world" => "smw",
-        "zelda-a-link-to-the-past" => "alttp zelda3",
-        "zelda-ocarina-of-time" => "oot soh ship of harkinian",
-        "zelda-majoras-mask" => "mm zelda64recomp",
-        "mario-kart-64" => "mk64 spaghettikart",
-        "star-fox-64" => "sf64 starship",
-        "sonic-unleashed" => "unleashedrecomp",
         _ => "",
     };
     let hay = format!(

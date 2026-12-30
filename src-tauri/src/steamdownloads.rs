@@ -556,6 +556,9 @@ fn track_steam_busy_state(app: &AppHandle) {
     let prev_busy = d(app).was_steam_busy.swap(now_busy, Ordering::SeqCst);
     if now_busy {
         crate::store_manager::cancel_steam_shutdown();
+        if !prev_busy {
+            crate::store_manager::on_store_download_started(app);
+        }
     } else if prev_busy {
         crate::store_manager::on_steam_downloads_idle(app);
     }

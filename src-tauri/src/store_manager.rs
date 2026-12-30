@@ -1084,11 +1084,34 @@ pub async fn optimize_now(app: &AppHandle) {
     optimize_pass(app, true).await;
 }
 
+fn effective_opt_flags(
+    manage_steam: bool,
+    steam_dl_busy: bool,
+    manage_epic: bool,
+    epic_dl_busy: bool,
+) -> (bool, bool) {
+    (manage_steam && !steam_dl_busy, manage_epic && !epic_dl_busy)
+}
+
+pub fn on_store_download_started(app: &AppHandle) {
+    if STOPPED.load(Ordering::SeqCst) || OPTIMIZED_PIDS.lock().unwrap().is_empty() {
+        return;
+    }
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move {
+        optimize_pass(&a, false).await;
+    });
+}
+
 async fn optimize_pass(app: &AppHandle, force_trim: bool) {
     let steam_dl_busy = crate::steamdownloads::has_active_steam_downloads(app);
     let epic_dl_busy = crate::epicdownloads::has_active_epic_downloads(app);
-    let opt_steam = setting(app, "manageSteam") == true && !steam_dl_busy;
-    let opt_epic = setting(app, "manageEpic") == true && !epic_dl_busy;
+    let (opt_steam, opt_epic) = effective_opt_flags(
+        setting(app, "manageSteam") == true,
+        steam_dl_busy,
+        setting(app, "manageEpic") == true,
+        epic_dl_busy,
+    );
     if !opt_steam && !opt_epic && OPTIMIZED_PIDS.lock().unwrap().is_empty() {
         return;
     }
@@ -1819,6 +1842,15 @@ mod tests {
         assert_eq!(helper_pids_for(&procs, true, false), vec![101, 102]);
         assert_eq!(helper_pids_for(&procs, false, true), vec![201]);
         assert!(helper_pids_for(&procs, false, false).is_empty());
+    }
+
+    #[test]
+    fn effective_opt_flags_disables_throttling_during_active_downloads() {
+        assert_eq!(effective_opt_flags(true, false, true, false), (true, true));
+        assert_eq!(effective_opt_flags(true, true, true, false), (false, true));
+        assert_eq!(effective_opt_flags(true, false, true, true), (true, false));
+        assert_eq!(effective_opt_flags(true, true, true, true), (false, false));
+        assert_eq!(effective_opt_flags(false, false, false, false), (false, false));
     }
 
     #[test]

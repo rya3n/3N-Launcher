@@ -175,6 +175,9 @@ pub fn start(app: &AppHandle) {
             let prev_busy = WAS_EPIC_BUSY.swap(busy, Ordering::SeqCst);
             if busy {
                 crate::store_manager::cancel_epic_shutdown();
+                if !prev_busy {
+                    crate::store_manager::on_store_download_started(&app);
+                }
             } else if prev_busy {
                 crate::store_manager::on_epic_downloads_idle(&app);
             }

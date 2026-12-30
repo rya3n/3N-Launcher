@@ -99,6 +99,16 @@ fn build_install_args(
     args
 }
 
+fn probe_response_acceptable(https: bool, status_code: u16, final_scheme: &str) -> bool {
+    if status_code >= 500 {
+        return false;
+    }
+    if !https && !final_scheme.eq_ignore_ascii_case("http") {
+        return false;
+    }
+    true
+}
+
 async fn probe_scheme(https: bool) -> Option<&'static str> {
     let scheme = if https { "https" } else { "http" };
     let mut handles = Vec::with_capacity(EPIC_CDNS.len());
@@ -111,7 +121,9 @@ async fn probe_scheme(https: bool) -> Option<&'static str> {
                 .timeout(Duration::from_secs(2))
                 .send()
                 .await;
-            res.ok().map(|_| (started.elapsed(), host))
+            res.ok()
+                .filter(|r| probe_response_acceptable(https, r.status().as_u16(), r.url().scheme()))
+                .map(|_| (started.elapsed(), host))
         }));
     }
     let mut best: Option<(Duration, &'static str)> = None;
@@ -1308,6 +1320,21 @@ fn optimal_workers_and_shared_memory_scale_safely() {
     assert_eq!(optimal_shared_memory_mib(4), 1024);
     assert_eq!(optimal_shared_memory_mib(8), 2048);
     assert_eq!(optimal_shared_memory_mib(12), 2048);
+}
+
+#[test]
+fn probe_response_acceptable_rejects_server_errors_and_http_to_https_redirects() {
+    assert!(probe_response_acceptable(false, 200, "http"));
+    assert!(probe_response_acceptable(false, 403, "http"));
+    assert!(probe_response_acceptable(false, 404, "http"));
+    assert!(!probe_response_acceptable(false, 403, "https"));
+    assert!(!probe_response_acceptable(false, 502, "http"));
+    assert!(!probe_response_acceptable(false, 503, "http"));
+    assert!(probe_response_acceptable(true, 200, "https"));
+    assert!(probe_response_acceptable(true, 403, "https"));
+    assert!(probe_response_acceptable(true, 404, "https"));
+    assert!(!probe_response_acceptable(true, 500, "https"));
+    assert!(!probe_response_acceptable(true, 503, "https"));
 }
 
 #[test]
