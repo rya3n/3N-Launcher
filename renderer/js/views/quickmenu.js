@@ -268,7 +268,7 @@ export class QuickMenu {
     on('discord', () => {
       if (!this.ctl) return;
       if (this.panelIs('discord')) {
-        if (!discordVisible() && !webInCall()) this.closePanel();
+        if (!(this.overlay ? webInCall() : (discordVisible() || webInCall()))) this.closePanel();
         else this.rebuildPanel();
       } else if (this.baseTab('party')) this.refreshParty();
       else if (this.baseTab('messages')) this.rebuildPanel();
@@ -363,7 +363,7 @@ export class QuickMenu {
           ],
         }),
       } : null,
-      (!this.overlay && (discordVisible() || webInCall())) ? {
+      (this.overlay ? webInCall() : (discordVisible() || webInCall())) ? {
         id: 'discord', icon: 'discord', label: 'Discord',
         panel: () => {
           const call = webInCall() ? discordWeb.state.call : null;
@@ -371,16 +371,18 @@ export class QuickMenu {
             title: 'Discord',
             rows: [
               { icon: 'play', label: 'Resume', run: () => {
-                const alreadyOpen = discordVisible();
+                const alreadyOpen = !this.overlay && discordVisible();
                 this.close();
-                if (!alreadyOpen) openDiscordChat();
+                if (this.overlay) this.router.open('discord-chat');
+                else if (!alreadyOpen) openDiscordChat();
               } },
               call ? { icon: call.muted ? 'mic' : 'micOff', label: call.muted ? 'Unmute' : 'Mute', run: () => discordWebCmd('mute') } : null,
               call ? { icon: call.deafened ? 'headphones' : 'headphonesOff', label: call.deafened ? 'Undeafen' : 'Deafen', run: () => discordWebCmd('deaf') } : null,
               call ? { icon: 'phoneOff', label: 'Leave Call', danger: true, run: () => discordWebCmd('leave') } : null,
               { icon: 'close', label: 'Close App', danger: true, run: () => {
                 this.close();
-                closeDiscordApp();
+                if (this.overlay) discordWebCmd('leave');
+                else closeDiscordApp();
               } },
             ].filter(Boolean),
           };
@@ -852,7 +854,13 @@ export class QuickMenu {
     const g = currentGame();
     const ach = g ? cachedAchievements(g) : null;
     const trSig = ach ? `${ach.unlocked ?? ''}/${ach.total ?? ''}|${ach.known ? 1 : 0}` : '';
-    const p = inCall() ? `${st.channel.id}|${st.members.map((x) => `${x.id}${x.speaking ? '*' : ''}`).join(',')}` : 'no-party';
+    const rpcCall = st && st.status === 'ready' && st.channel;
+    const wCall = webInCall() ? discordWeb.state.call : null;
+    const p = rpcCall
+      ? `${st.channel.id}|${(st.members || []).map((x) => `${x.id}${x.speaking ? '*' : ''}`).join(',')}`
+      : wCall
+        ? `web|${wCall.channelId || ''}|${wCall.title || ''}|${wCall.muted ? 1 : 0}|${wCall.deafened ? 1 : 0}`
+        : 'no-party';
     return (g?.id || '') + '|' + (currentCloudApp()?.id || '') + '|' + trSig + '|' + (m && m.active ? `${m.app}|${m.key}|${m.status}|${sys.artKey}` : 'none') + '|' + p + '|' + activeDownloads().map((d) => d.appid).join(',') + '|' + (state.lastCapture ? state.lastCapture.time : '');
   }
 
@@ -2300,7 +2308,7 @@ export class QuickMenu {
     const wc = discordWeb.state?.call;
     const wPart = wc ? `w:${wc.active}|${wc.muted}|${wc.deafened}|${wc.title}` : 'w:0';
     if (!st) return `none|${wPart}`;
-    return `${st.status}|${st.configured}|${st.authorized}|${st.channel ? st.channel.id : ''}|${st.members.map((m) => m.id).join(',')}|${wPart}`;
+    return `${st.status}|${st.configured}|${st.authorized}|${st.channel ? st.channel.id : ''}|${(st.members || []).map((m) => m.id).join(',')}|${wPart}`;
   }
 
   partyPanel() {

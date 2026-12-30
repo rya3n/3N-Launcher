@@ -234,7 +234,7 @@ async function readSnapshot(web) {
       });
       const disconnectBtn = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
-        return /\\b(disconnect|desconectar|encerrar\\s+chamada|sair\\s+da\\s+chamada|leave\\s+call|leave\\s+voice)\\b/i.test(l);
+        return /\\b(disconnect|desconectar|desligar|encerrar\\s+chamada|sair\\s+da\\s+chamada|sair\\s+da\\s+voz|sair\\s+do\\s+canal|leave\\s+call|leave\\s+voice)\\b/i.test(l);
       });
 
       if (!onChannels && !muteBtn) {
@@ -340,7 +340,7 @@ async function clickControl(web, kind) {
     } else if (kind === 'leave') {
       target = btns.find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
-        return /\\b(disconnect|desconectar|encerrar\\s+chamada|sair\\s+da\\s+chamada|leave\\s+call|leave\\s+voice)\\b/i.test(l);
+        return /\\b(disconnect|desconectar|desligar|encerrar\\s+chamada|sair\\s+da\\s+chamada|sair\\s+da\\s+voz|sair\\s+do\\s+canal|leave\\s+call|leave\\s+voice)\\b/i.test(l);
       });
     }
     if (!target) return false;
