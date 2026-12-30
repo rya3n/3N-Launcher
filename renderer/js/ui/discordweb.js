@@ -60,25 +60,70 @@ a[href*="/download"],
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16) !important; border-radius: 99px !important; }
 ::-webkit-scrollbar-track { background: transparent !important; }
 /* Clean chat-only mode when opened from a friend in Game Base */
-html.ps5-dc-chat-only nav[aria-label*="Servers" i],
-html.ps5-dc-chat-only nav[aria-label*="Servidores" i],
+html.ps5-dc-chat-only {
+  --custom-app-top-bar-height: 0px !important;
+  --guildbar-avatar-size: 0px !important;
+}
+/* Keep hidden elements mounted off-screen so Mute/Deafen/Disconnect & DM snapshots keep working */
+html.ps5-dc-chat-only [data-ps5-hide="1"],
+html.ps5-dc-chat-only nav[aria-label*="Server" i],
+html.ps5-dc-chat-only nav[aria-label*="Servidor" i],
 html.ps5-dc-chat-only [class*="guilds_"],
-html.ps5-dc-chat-only [class*="wrapper_"]:has(> nav[aria-label*="Servers" i]),
-html.ps5-dc-chat-only [class*="wrapper_"]:has(> nav[aria-label*="Servidores" i]),
-html.ps5-dc-chat-only [class*="sidebar_"]:has(a[href="/channels/@me"]),
-html.ps5-dc-chat-only [class*="sidebarList_"]:has(a[href="/channels/@me"]),
-html.ps5-dc-chat-only nav[aria-label*="Private" i],
-html.ps5-dc-chat-only nav[aria-label*="Privad" i],
-html.ps5-dc-chat-only nav[aria-label*="Diret" i],
-html.ps5-dc-chat-only [class*="panels_"] {
-  display: none !important;
+html.ps5-dc-chat-only [class*="sidebar_"],
+html.ps5-dc-chat-only [class*="sidebarList_"],
+html.ps5-dc-chat-only [class*="panels_"],
+html.ps5-dc-chat-only [class*="bar_"]:has([class*="title_"]) {
+  position: fixed !important;
+  left: -10000px !important;
+  top: 0 !important;
   width: 0 !important;
+  height: 0 !important;
   min-width: 0 !important;
-  flex: 0 0 0 !important;
+  max-width: 0 !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+html.ps5-dc-chat-only [data-ps5-chat-parent="1"] {
+  display: flex !important;
+  grid-template-columns: 1fr !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  gap: 0 !important;
+}
+html.ps5-dc-chat-only [data-ps5-chat-outer="1"] {
+  display: flex !important;
+  flex-direction: column !important;
+  grid-template-rows: 1fr !important;
+  grid-template-columns: 1fr !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  gap: 0 !important;
+}
+html.ps5-dc-chat-only [data-ps5-chat-pane="1"] {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  border-radius: 0 !important;
+  border-left: 0 !important;
+  border-top: 0 !important;
+  margin: 0 !important;
 }
 html.ps5-dc-chat-only [class*="base_"] {
   left: 0 !important;
   inset-inline-start: 0 !important;
+  top: 0 !important;
+  grid-template-rows: 1fr !important;
+  grid-template-columns: 1fr !important;
+  padding-top: 0 !important;
+}
+html.ps5-dc-chat-only [class*="content_"] {
+  min-width: 0 !important;
 }
 `;
 
@@ -201,6 +246,12 @@ async function ensureUnparked(web) {
   }
 }
 
+const stripServerTag = (s) =>
+  String(s || '')
+    .replace(/\s*(?:Tag do servidor|Server Tag|Guild Tag)\s*:.*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 async function injectPs5Skin(web, chatOnly) {
   if (!web || !web._ready) return;
   const cssJson = JSON.stringify(PS5_SKIN_CSS);
@@ -216,6 +267,81 @@ async function injectPs5Skin(web, chatOnly) {
       const css = ${cssJson};
       if (st.textContent !== css) st.textContent = css;
       document.documentElement.classList.toggle('ps5-dc-chat-only', ${flag});
+
+      if (!window.__ps5SyncDiscordLayout) {
+        window.__ps5SyncDiscordLayout = () => {
+          document.querySelectorAll('[data-ps5-hide],[data-ps5-chat-parent],[data-ps5-chat-outer],[data-ps5-chat-pane]').forEach((el) => {
+            el.removeAttribute('data-ps5-hide');
+            el.removeAttribute('data-ps5-chat-parent');
+            el.removeAttribute('data-ps5-chat-outer');
+            el.removeAttribute('data-ps5-chat-pane');
+          });
+          if (!document.documentElement.classList.contains('ps5-dc-chat-only')) return;
+
+          // Locate the active conversation pane.
+          const mainEl = document.querySelector('main[class*="chatContent"], [class*="chat_"] main, main');
+          if (mainEl) {
+            let pane = mainEl;
+            let parent = pane.parentElement;
+            let rowParent = null;
+            for (let i = 0; i < 8 && parent && parent !== document.body; i++) {
+              const sibs = Array.from(parent.children).filter((c) => c !== pane && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE');
+              const hasSideNav = sibs.some((c) =>
+                c.querySelector && (c.querySelector('a[href="/channels/@me"]') || c.querySelector('nav[aria-label]') || /guilds_|sidebar_/i.test(c.className || ''))
+              );
+              if (hasSideNav) {
+                pane.setAttribute('data-ps5-chat-pane', '1');
+                parent.setAttribute('data-ps5-chat-parent', '1');
+                for (const s of sibs) s.setAttribute('data-ps5-hide', '1');
+                rowParent = parent;
+                break;
+              }
+              pane = parent;
+              parent = pane.parentElement;
+            }
+            // Hide any outer top bar ("Mensagens diretas", inbox, help) sitting above the main row.
+            if (rowParent) {
+              let row = rowParent;
+              let outer = row.parentElement;
+              for (let i = 0; i < 5 && outer && outer !== document.body; i++) {
+                const prevs = [];
+                let cur = row.previousElementSibling;
+                while (cur) {
+                  if (cur.tagName !== 'SCRIPT' && cur.tagName !== 'STYLE') prevs.push(cur);
+                  cur = cur.previousElementSibling;
+                }
+                if (prevs.length && prevs.some((p) => {
+                  const r = p.getBoundingClientRect ? p.getBoundingClientRect() : null;
+                  return r && r.height > 12 && r.height < 80;
+                })) {
+                  for (const p of prevs) p.setAttribute('data-ps5-hide', '1');
+                  outer.setAttribute('data-ps5-chat-outer', '1');
+                  row.setAttribute('data-ps5-chat-pane', '1');
+                }
+                row = outer;
+                outer = row.parentElement;
+              }
+            }
+          }
+
+          // Always tuck away the floating bottom-left user panel in chat-only mode.
+          document.querySelectorAll('[class*="panels_"]').forEach((p) => p.setAttribute('data-ps5-hide', '1'));
+        };
+      }
+      window.__ps5SyncDiscordLayout();
+
+      if (!window.__ps5DiscordObs && document.body) {
+        let t = 0;
+        const obs = new MutationObserver(() => {
+          if (!document.documentElement.classList.contains('ps5-dc-chat-only')) return;
+          clearTimeout(t);
+          t = setTimeout(() => {
+            try { window.__ps5SyncDiscordLayout(); } catch {}
+          }, 120);
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+        window.__ps5DiscordObs = obs;
+      }
       return true;
     } catch { return false; }
   })()`).catch(() => {});
@@ -303,6 +429,16 @@ async function readSnapshot(web) {
         return 'offline';
       };
 
+      const cleanName = (el) => {
+        if (!el) return '';
+        const clone = el.cloneNode(true);
+        clone.querySelectorAll('[class*="clanTag"],[class*="guildTag"],[class*="chiplet"],[class*="badge"],[class*="visuallyHidden"],[class*="srOnly"],img,svg').forEach((n) => n.remove());
+        return (clone.textContent || '')
+          .replace(/\\s*(?:Tag do servidor|Server Tag|Guild Tag)\\s*:.*$/i, '')
+          .replace(/\\s+/g, ' ')
+          .trim();
+      };
+
       const seen = new Set();
       const friends = [];
       const links = document.querySelectorAll('a[href^="/channels/@me/"]');
@@ -313,10 +449,10 @@ async function readSnapshot(web) {
         seen.add(m[1]);
         const av = a.querySelector('img[src*="cdn.discordapp.com/"], img[src*="media.discordapp.net/"]');
         const nameEl = a.querySelector('[class*="name_"], [class*="overflow_"], [class*="username"]');
-        let name = (nameEl && nameEl.textContent.trim()) || '';
+        let name = cleanName(nameEl);
         if (!name) {
           const leaf = Array.from(a.querySelectorAll('div, span')).find((el) => !el.children.length && (el.textContent || '').trim());
-          name = (leaf && leaf.textContent.trim()) || '';
+          name = cleanName(leaf);
         }
         if (!name) continue;
         const subEl = a.querySelector('[class*="subText_"], [class*="activity_"]');
@@ -423,9 +559,11 @@ async function clickControl(web, kind) {
         return /\\b(disconnect|desconectar|encerrar\\s+chamada|sair\\s+da\\s+chamada|leave\\s+call|leave\\s+voice)\\b/i.test(l);
       });
     } else if (kind === 'call') {
-      target = btns.find((b) => {
+      const toolbarBtns = Array.from(document.querySelectorAll('[class*="toolbar_"] button[aria-label], [class*="toolbar_"] [role="button"][aria-label]'));
+      const pool = toolbarBtns.length ? [...toolbarBtns, ...btns] : btns;
+      target = pool.find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
-        return /(start\\s+voice\\s+call|iniciar\\s+chamada\\s+de\\s+voz|chamada\\s+de\\s+voz|voice\\s+call)/i.test(l) && !/(video|v[íi]deo|join|entrar|leave|sair|end|encerrar)/i.test(l);
+        return /(start\\s+voice\\s+call|iniciar\\s+chamada\\s+de\\s+voz|come[çc]ar\\s+chamada\\s+de\\s+voz|chamada\\s+de\\s+voz|voice\\s+call|^\\s*ligar\\s*$)/i.test(l) && !/(video|v[íi]deo|join|entrar|leave|sair|end|encerrar)/i.test(l);
       });
     }
     if (!target) return false;
@@ -532,20 +670,19 @@ export function signInDiscordWeb({ fresh = false } = {}) {
       ensureUnparked(w).catch(() => {});
     }
 
-    const titleEl = h('span', { class: 'psb-title', text: t('Sign In to Discord') });
+    const titleEl = h('span', { class: 'dcw-title', text: t('Sign In to Discord') });
     const subEl = h('span', { class: 'dcw-sub', text: t('Scan the QR code with Discord on your phone or sign in below.') });
     const head = h(
       'header',
-      { class: 'psb-head dcw-head' },
-      h('div', { class: 'dcw-peer' }, h('span', { class: 'dcw-badge', html: icon('discord') }), h('div', { class: 'dcw-meta' }, titleEl, subEl)),
-      h('div', { class: 'dcw-actions' }, h('button', { class: 'dcw-btn fx', html: icon('close'), title: t('Close'), onclick: () => finish(false) }))
+      { class: 'dcw-head dcw-head-login' },
+      h('div', { class: 'dcw-peer' }, h('span', { class: 'dcw-badge', html: icon('discord') }), h('div', { class: 'dcw-meta' }, titleEl, subEl))
     );
     const body = h('div', { class: 'psb-body dcw-body loading' }, h('div', { class: 'su-web-load', html: '<span class="spinner"></span>' }));
     // Synchronously reparent <webview> into the modal so bridge.js never destroys it.
     body.prepend(w);
     injectPs5Skin(w, false).catch(() => {});
 
-    const frame = h('div', { class: 'psb-frame dcw-frame' }, head, body);
+    const frame = h('div', { class: 'psb-frame dcw-frame dcw-login' }, head, body);
     const hints = h('div', { class: 'psb-hints' });
     renderHints(hints, [['rstick', 'Move'], ['confirm', 'Click'], ['back', 'Cancel']]);
     const stage = h('div', { class: 'psb-stage dcw-stage' }, frame, hints);
@@ -660,19 +797,18 @@ export async function openDiscordChat(target = {}) {
   let snapPoll = 0;
 
   const avEl = h('div', { class: 'dcw-av' });
-  const nameEl = h('span', { class: 'psb-title dcw-name' });
+  const nameEl = h('span', { class: 'dcw-title dcw-name' });
   const subEl = h('span', { class: 'dcw-sub' });
   const callBtn = h('button', { class: 'dcw-btn dcw-call fx', title: t('Voice Call') });
   const muteBtn = h('button', { class: 'dcw-btn fx', title: t('Mute') });
   const deafBtn = h('button', { class: 'dcw-btn fx', title: t('Deafen') });
   const layoutBtn = h('button', { class: 'dcw-btn fx', title: t('Show Servers') });
-  const closeBtn = h('button', { class: 'dcw-btn fx', html: icon('close'), title: t('Close') });
 
   const head = h(
     'header',
-    { class: 'psb-head dcw-head' },
+    { class: 'dcw-head' },
     h('div', { class: 'dcw-peer' }, avEl, h('div', { class: 'dcw-meta' }, nameEl, subEl)),
-    h('div', { class: 'dcw-actions' }, callBtn, muteBtn, deafBtn, layoutBtn, closeBtn)
+    h('div', { class: 'dcw-actions' }, callBtn, muteBtn, deafBtn, layoutBtn)
   );
 
   const body = h('div', { class: 'psb-body dcw-body loading' }, h('div', { class: 'su-web-load', html: '<span class="spinner"></span>' }));
@@ -680,7 +816,7 @@ export async function openDiscordChat(target = {}) {
   body.prepend(w);
   if (w._ready) body.classList.remove('loading');
 
-  const frame = h('div', { class: 'psb-frame dcw-frame' }, head, body);
+  const frame = h('div', { class: `psb-frame dcw-frame${chatOnly ? ' dcw-chat-only' : ''}` }, head, body);
   const hints = h('div', { class: 'psb-hints' });
   renderHints(hints, [
     ['y', 'Voice Call'],
@@ -696,7 +832,8 @@ export async function openDiscordChat(target = {}) {
   const syncHeader = () => {
     const cur = discordWeb.state || lastSnap;
     const call = cur && cur.call && cur.call.active ? cur.call : null;
-    const title = target.fullMode ? 'Discord' : (target.name || (call && call.title) || 'Discord');
+    const rawTitle = target.fullMode ? 'Discord' : (target.name || (call && call.title) || 'Discord');
+    const title = target.fullMode ? 'Discord' : (stripServerTag(rawTitle) || rawTitle);
     nameEl.textContent = title;
 
     if (target.fullMode) {
@@ -734,6 +871,7 @@ export async function openDiscordChat(target = {}) {
 
   const toggleChatOnly = () => {
     chatOnly = !chatOnly;
+    frame.classList.toggle('dcw-chat-only', chatOnly);
     if (activeOverlay) activeOverlay.chatOnly = chatOnly;
     injectPs5Skin(w, chatOnly).catch(() => {});
     syncHeader();
@@ -755,7 +893,6 @@ export async function openDiscordChat(target = {}) {
   muteBtn.addEventListener('click', () => (sfx.select(), clickControl(w, 'mute')));
   deafBtn.addEventListener('click', () => (sfx.select(), clickControl(w, 'deaf')));
   layoutBtn.addEventListener('click', toggleChatOnly);
-  closeBtn.addEventListener('click', () => (sfx.back(), finish()));
   root.addEventListener('mousedown', (e) => {
     if (e.target === root || e.target === stage) {
       e.preventDefault();
