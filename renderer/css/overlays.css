@@ -3552,3 +3552,128 @@ html.font-sst .pom-profile .pom-item {
 .dcw-body.loading .su-web-load {
   opacity: 1;
 }
+
+/* Full-screen PS5-style Discord console app ------------------------------ */
+.dc-app {
+  position: fixed;
+  inset: 0;
+  z-index: 420;
+  display: flex;
+  flex-direction: column;
+  background: #0d1018;
+  opacity: 0;
+  transition: opacity calc(0.22s * var(--spd)) var(--ease);
+}
+
+.dc-app.open {
+  opacity: 1;
+}
+
+.dc-app-bar {
+  flex: none;
+  height: 4.6rem;
+  padding: 0 2.2rem;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.6rem;
+  background: linear-gradient(180deg, rgba(22, 27, 40, 0.98), rgba(14, 18, 28, 0.98));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.dc-app-left,
+.dc-app-right {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.dc-app-badge {
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 0.7rem;
+  display: grid;
+  place-items: center;
+  background: #5865f2;
+  color: #fff;
+  flex: none;
+}
+
+.dc-app-badge svg {
+  width: 1.8rem;
+  height: 1.8rem;
+}
+
+.dc-app-title {
+  font-size: 1.75rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.94);
+  letter-spacing: -0.01em;
+}
+
+.dc-app-sub {
+  font-size: 1.4rem;
+  color: rgba(215, 224, 240, 0.62);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dc-app-sub.live {
+  color: #4fe297;
+}
+
+.dcw-btn.dc-mini {
+  height: 3.3rem;
+  min-width: 3.3rem;
+  padding: 0 1.2rem;
+  font-size: 1.38rem;
+}
+
+.dcw-btn.dc-mini svg {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+
+.dcw-btn.dc-exit-btn {
+  height: 3.3rem;
+  padding: 0 1.4rem;
+  font-size: 1.38rem;
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.dc-app-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  background: #0d1018;
+}
+
+.dc-app-body > webview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.dc-splash {
+  position: absolute;
+  inset: 0;
+  display: none;
+  place-items: center;
+  background: radial-gradient(circle at center, rgba(88, 101, 242, 0.24), #0d1018 55%);
+  pointer-events: none;
+}
+
+.dc-app.loading .dc-splash {
+  display: grid;
+}
+
+.dc-splash .dc-mark {
+  width: 13rem;
+  animation: ytStart calc(0.48s * var(--spd)) var(--ease-out) both;
+}

@@ -21,6 +21,7 @@ import { openAllTrophies } from '../ui/achievements.js';
 import { askExit } from '../power.js';
 import { avatarHtml } from '../ui/avatar.js';
 import { sys, watchMedia, pollMedia, appName } from '../system.js';
+import { webInCall } from '../discord.js';
 import { t } from '../i18n.js';
 import { addGameFolder } from '../ui/filebrowser.js';
 import { themeFocus } from '../thememusic.js';
@@ -99,6 +100,15 @@ export class HomeView {
     on('sleep', () => this.syncMediaWatch());
     on('running', () => this.refresh());
     on('cloud-running', () => this.refresh());
+    on('discord', () => {
+      if (this.active && this.tab === 'media') {
+        this.refresh();
+        if (this.items[this.sel]?.type === 'discord') {
+          this.hub.setItem(this.items[this.sel], { animate: false });
+          this.restoreFocusVisual();
+        }
+      }
+    });
     on('downloads', () => updateTileDownloads(this.carousel));
     on('settings', (k) => {
       if (k === null || ['homeCount', 'homeSort', 'tileStyle', 'libraryColumns', 'uiScale', 'profileName', 'avatar', 'homeStore'].includes(k)) this.refresh(true);
@@ -195,6 +205,7 @@ export class HomeView {
       },
       openView: (name, params) => this.router.open(name, params),
       openTV: () => this.openTV(),
+      openDiscordApp: () => this.openDiscordApp(),
       openQuick: (id, tab) => this.router.quick && this.router.quick.openTo(id, tab),
       // Explore's Recently Played: its tile on Home, or its game hub when it isn't there.
       focusGame: (id) => {
@@ -261,6 +272,7 @@ export class HomeView {
     } else {
       const list = homeGames('media');
       items.push({ type: 'youtube', key: 'youtube' });
+      items.push({ type: 'discord', key: 'discord' });
       if (sys.media && sys.media.active) items.push({ type: 'nowplaying', key: 'nowplaying' });
       for (const g of list) items.push({ type: 'game', key: `g:${g.id}`, game: g });
     }
@@ -277,7 +289,7 @@ export class HomeView {
     const prevKey = selectedKey ?? this.items[this.sel]?.key;
     const items = this.buildItems();
     const sig =
-      items.map((i) => `${i.key}|${i.game ? `${i.game.artVersion}|${i.game.name}|${isRunning(i.game)}` : i.type === 'xcloud' || i.type === 'geforcenow' ? isCloudRunning(i.type) : ''}`).join(',') +
+      items.map((i) => `${i.key}|${i.game ? `${i.game.artVersion}|${i.game.name}|${isRunning(i.game)}` : i.type === 'xcloud' || i.type === 'geforcenow' ? isCloudRunning(i.type) : i.type === 'discord' ? webInCall() : ''}`).join(',') +
       state.settings.tileStyle +
       (this.tab === 'media' && sys.media && sys.media.active ? `|${sys.media.app}|${sys.media.key}|${sys.artKey}` : '');
     // The library preview follows the games (a new sort, artwork).
@@ -330,7 +342,9 @@ export class HomeView {
           ? `np|${sys.artKey}`
           : it.type === 'xcloud' || it.type === 'geforcenow'
             ? `${it.type}|${isCloudRunning(it.type)}`
-            : it.type;
+            : it.type === 'discord'
+              ? `discord|${webInCall()}`
+              : it.type;
       let el = this.tileEls.get(it.key);
       if (!el || el._sig !== sig) {
         const art =
@@ -343,7 +357,7 @@ export class HomeView {
               : specialArt(it.type);
         const inner = h('div', { class: 'tile-inner' }, art);
         el = h('div', { class: `tile tile-${it.type} fx` }, inner);
-        if ((it.game && isRunning(it.game)) || ((it.type === 'xcloud' || it.type === 'geforcenow') && isCloudRunning(it.type))) el.append(h('div', { class: 'tile-running' }));
+        if ((it.game && isRunning(it.game)) || ((it.type === 'xcloud' || it.type === 'geforcenow') && isCloudRunning(it.type)) || (it.type === 'discord' && webInCall())) el.append(h('div', { class: 'tile-running' }));
         if (it.game && (it.game.steamAppId || it.game.source === 'epic' || it.game.source === 'store3n')) el.append(tileDownload(it.game));
         el._sig = sig;
         el.addEventListener('mouseenter', () => {
@@ -440,7 +454,7 @@ export class HomeView {
           ? it.game.name
           : it.type === 'nowplaying'
             ? appName(sys.media && sys.media.app)
-            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', epicstore: 'Epic Games Store', store3n: '3N Store', xcloud: 'Xbox Cloud Gaming', geforcenow: 'GeForce NOW', add: 'Add Games', youtube: 'YouTube' }[it.type] || '');
+            : t({ library: 'Game Library', explore: 'Explore', store: 'Steam Store', epicstore: 'Epic Games Store', store3n: '3N Store', xcloud: 'Xbox Cloud Gaming', geforcenow: 'GeForce NOW', add: 'Add Games', youtube: 'YouTube', discord: 'Discord' }[it.type] || '');
     }
     // The title children are new on every selection, so their animation
     // restarts without flushing the entire carousel's pending layout.
@@ -453,6 +467,7 @@ export class HomeView {
     const dir = this.heroDir;
     this.heroDir = 0;
     this.el.classList.toggle('youtube-selected', it?.type === 'youtube');
+    this.el.classList.toggle('discord-selected', it?.type === 'discord');
     themeFocus(it && it.type === 'game' ? it.game : null);
     if (it && it.type === 'nowplaying') {
       heroBg.set(sys.art, { blur: true, dir });
@@ -724,6 +739,19 @@ export class HomeView {
     });
   }
 
+  openDiscordApp() {
+    if (!this.active) return;
+    import('../ui/discordweb.js').then(async (m) => {
+      if (!this.active) return;
+      if (state.settings.discordWebConnected || webInCall()) {
+        m.openDiscordChat();
+      } else {
+        const ok = await m.signInDiscordWeb();
+        if (ok) m.openDiscordChat();
+      }
+    });
+  }
+
   switchTab(tab) {
     if (tab === this.tab) return;
     this.selByTab[this.tab] = this.items[this.sel]?.key;
@@ -814,6 +842,8 @@ export class HomeView {
       } else launchCloudApp(it.type, 'fullscreen', { from: el });
     } else if (it.type === 'youtube') {
       this.openTV();
+    } else if (it.type === 'discord') {
+      this.openDiscordApp();
     } else if (it.type === 'media-empty') {
       sfx.select();
       this.router.open('library', { tab: 'media' });

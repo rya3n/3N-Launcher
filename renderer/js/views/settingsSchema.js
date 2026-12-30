@@ -243,7 +243,7 @@ function discordItems() {
 
   items.push({
     type: 'note',
-    label: 'Sign in directly with the Discord QR code or password — no Client ID or Developer Portal needed. Select Discord in Social to open it. Calls stay active during games; exiting outside a call closes Discord completely (0 MB RAM).',
+    label: 'Sign in directly with the Discord QR code or password — no Client ID or Developer Portal needed. Open Discord from Media or Social. Calls stay active during games; exiting outside a call closes Discord completely (0 MB RAM).',
   });
 
   const showAdv = discordAdvancedOpen || rpcConfigured;

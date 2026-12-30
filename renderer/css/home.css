@@ -2483,6 +2483,22 @@ html.font-sst .hub-title.big {
   transition: opacity calc(.45s * var(--spd)) var(--ease);
 }
 .home-view.youtube-selected::before { opacity: 1; }
+.tile-art.discord-art { background: linear-gradient(145deg, #5865f2, #3b44c9); }
+.dc-mark { display: block; width: 58%; }
+.dc-mark svg, .tile-art.special .dc-mark svg { display: block; width: 100%; height: auto; fill: #fff; stroke: none; }
+.dc-wordmark { display: flex; align-items: center; gap: 2rem; font-size: 9.2rem; font-weight: 700; letter-spacing: -0.25rem; }
+.dc-wordmark .dc-mark { width: 9.8rem; }
+.dc-hub-live { color: #4fe297; }
+.home-view::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 84% 30%, rgba(88, 101, 242, 0.28), transparent 62%);
+  opacity: 0;
+  transition: opacity calc(.45s * var(--spd)) var(--ease);
+}
+.home-view.discord-selected::after { opacity: 1; }
 .yt-page {
   display: grid;
   place-items: center;

@@ -1,22 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 Aris — https://github.com/arisqz/PS5-GameLauncher
 
-// Embedded 1-click Discord Web (WebView2 `persist:discord-web`):
-// - Zero Client ID / Client Secret / Developer Portal required (sign in with QR or password).
-// - Lazy creation (0 MB RAM on cold boot until signed in / opened).
-// - Automatic native WebView2 suspension (TrySuspend + LOW memory target) when idle & not in a call.
-// - Synchronous <webview> reparenting between hidden #dcw-bg-host and the PS5 overlay so live
-//   voice calls keep running seamlessly in the background while playing games.
+// Full-screen PS5-style Discord console app (WebView2 `persist:discord-web`):
+// - Zero Client ID / Client Secret / Developer Portal (1-click QR code or password sign-in).
+// - Zero RAM when idle: WebView2 is ONLY created while open or during an active voice call,
+//   and is destroyed 100% (`ICoreWebView2Controller::Close()` + `DestroyWindow`) on exit outside a call.
+// - During a voice call: keeps running audio-only in the background (`visible: false`, 0 GPU draw)
+//   even while playing games, with Mute/Deafen/Leave in the top bar, Party tab & in-game Control Center;
+//   destroys itself 100% the instant the call ends.
+// - Automatically parks YouTube TV & pauses ambient music while open so two heavy media apps never overlap.
 // - Main window only (never imported in overlay.html).
 
 import { h, clamp, escapeHtml } from '../util.js';
-import { api, state, on, pushNotification, setSetting } from '../state.js';
+import { api, state, on, emit, pushNotification, setSetting } from '../state.js';
 import { sfx } from '../sound.js';
 import { icon } from '../icons.js';
 import { mountOverlay } from './overlay.js';
 import { renderHints } from './glyphs.js';
 import { WebPointer } from './webpointer.js';
 import { optionsMenu } from './dialogs.js';
+import { discordMark } from './tiles.js';
+import { parkYouTube } from './tv.js';
 import { discordWeb } from '../discord.js';
 import { t } from '../i18n.js';
 
@@ -25,7 +29,7 @@ const DISCORD_LOGIN = 'https://discord.com/login';
 const DISCORD_ME = 'https://discord.com/channels/@me';
 
 const PS5_SKIN_CSS = `
-/* 3N Launcher subtle Discord polish */
+/* 3N Launcher lightweight Discord polish */
 [class*="notice_"][class*="colorBrand"],
 [class*="downloadApps"],
 a[href*="/download"],
@@ -38,12 +42,15 @@ a[href*="/download"],
 ::-webkit-scrollbar { width: 6px !important; height: 6px !important; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16) !important; border-radius: 99px !important; }
 ::-webkit-scrollbar-track { background: transparent !important; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
 `;
 
 let initialized = false;
 let bgHost = null;
 let guest = null; // <webview> element kept alive in #dcw-bg-host or active overlay
-let activeOverlay = null; // { ctl, root, body, web, head, pointer, syncHeader, close }
+let activeOverlay = null;
 let callPollTimer = 0;
 let refreshInFlight = false;
 let settlingClose = false;
@@ -83,18 +90,20 @@ function ensureGuest({ startUrl = DISCORD_ME, clearCookies = false } = {}) {
     if (guest !== w) return;
     w._ready = true;
     injectPs5Skin(w).catch(() => {});
-    if (activeOverlay && activeOverlay.body) {
-      activeOverlay.body.classList.remove('loading');
+    if (activeOverlay && activeOverlay.root) {
+      activeOverlay.root.classList.remove('loading');
     }
     readAndPublish(w).catch(() => {});
   });
   w.addEventListener('did-start-navigation', (e) => {
     if (guest !== w || !e.isMainFrame || e.isInPlace) return;
-    if (activeOverlay && activeOverlay.body) activeOverlay.body.classList.add('loading');
+    if (activeOverlay && activeOverlay.root && activeOverlay.isLogin) {
+      activeOverlay.root.classList.add('loading');
+    }
   });
   w.addEventListener('did-fail-load', (e) => {
     if (guest !== w || !e.isMainFrame) return;
-    if (activeOverlay && activeOverlay.body) activeOverlay.body.classList.remove('loading');
+    if (activeOverlay && activeOverlay.root) activeOverlay.root.classList.remove('loading');
   });
   w.addEventListener('close', () => {
     if (guest !== w) return;
@@ -121,6 +130,7 @@ function destroyGuest(target = guest) {
 
 function startCallPoll() {
   if (callPollTimer) return;
+  // Relaxed 4s poll during background voice calls keeps CPU overhead near zero while playing.
   callPollTimer = setInterval(() => {
     if (!guest || !guest._ready || guest._parked) {
       stopCallPoll();
@@ -131,7 +141,7 @@ function startCallPoll() {
       return;
     }
     readAndPublish(guest).catch(() => {});
-  }, 3000);
+  }, 4000);
 }
 
 async function settleAfterClose(w) {
@@ -349,7 +359,6 @@ async function runWebAction(cmd) {
   await ensureUnparked(guest);
   await clickControl(guest, cmd.action);
   if (cmd.action === 'leave' && !activeOverlay) {
-    // Allow clickControl's delayed readAndPublish to confirm call ended, then destroy if so.
     setTimeout(() => guest && !activeOverlay && !lastSnap.call?.active && destroyGuest(guest), 1200);
   } else if (!activeOverlay && !lastSnap.call?.active) {
     destroyGuest(guest);
@@ -396,6 +405,7 @@ export function initDiscordWeb() {
 
 export function signInDiscordWeb({ fresh = false } = {}) {
   if (activeOverlay) activeOverlay.close();
+  parkYouTube();
   const wipe = fresh || pendingClearCookies || !state.settings.discordWebConnected;
   pendingClearCookies = false;
   return new Promise((resolve) => {
@@ -441,7 +451,7 @@ export function signInDiscordWeb({ fresh = false } = {}) {
           pushNotification({
             template: 'A',
             title: 'Discord connected',
-            body: snap.user ? t('Signed in as {name}', { name: snap.user.name }) : t('Open Discord anytime from Social › Discord.'),
+            body: snap.user ? t('Signed in as {name}', { name: snap.user.name }) : t('Open Discord anytime from Media or Social.'),
             icon: 'party',
             image: snap.user?.avatar || null,
           });
@@ -484,7 +494,7 @@ export function signInDiscordWeb({ fresh = false } = {}) {
       }
     );
 
-    activeOverlay = { ctl, root, body, web: w, head, pointer, syncHeader: () => {}, close: () => finish(false) };
+    activeOverlay = { ctl, root, body, web: w, head, pointer, isLogin: true, syncHeader: () => {}, close: () => finish(false) };
     if (w._ready) {
       body.classList.remove('loading');
       checkSignedIn();
@@ -509,6 +519,8 @@ export function signInDiscordWeb({ fresh = false } = {}) {
 
 export async function openDiscordChat() {
   if (activeOverlay) activeOverlay.close();
+  // Ensure YouTube TV is parked & suspended before opening Discord full-screen.
+  parkYouTube();
   const w = ensureGuest({ startUrl: DISCORD_ME });
   await ensureUnparked(w);
 
@@ -516,35 +528,27 @@ export async function openDiscordChat() {
   let closed = false;
   let snapPoll = 0;
 
-  const avEl = h('div', { class: 'dcw-av', html: `<span class="dcw-badge">${icon('discord')}</span>` });
-  const nameEl = h('span', { class: 'dcw-title dcw-name', text: 'Discord' });
-  const subEl = h('span', { class: 'dcw-sub', text: t('Messages and voice calls') });
-  const muteBtn = h('button', { class: 'dcw-btn fx', title: t('Mute') });
-  const deafBtn = h('button', { class: 'dcw-btn fx', title: t('Deafen') });
-  const leaveBtn = h('button', { class: 'dcw-btn dcw-call live fx', title: t('Leave') });
+  const badgeEl = h('span', { class: 'dc-app-badge', html: icon('discord') });
+  const titleEl = h('span', { class: 'dc-app-title', text: 'Discord' });
+  const subEl = h('span', { class: 'dc-app-sub' });
+  const muteBtn = h('button', { class: 'dcw-btn dc-mini fx', title: t('Mute') });
+  const deafBtn = h('button', { class: 'dcw-btn dc-mini fx', title: t('Deafen') });
+  const leaveBtn = h('button', { class: 'dcw-btn dcw-call live dc-mini fx', title: t('Leave') });
+  const exitBtn = h('button', { class: 'dcw-btn dc-exit-btn fx' });
 
-  const head = h(
+  const bar = h(
     'header',
-    { class: 'dcw-head' },
-    h('div', { class: 'dcw-peer' }, avEl, h('div', { class: 'dcw-meta' }, nameEl, subEl)),
-    h('div', { class: 'dcw-actions' }, muteBtn, deafBtn, leaveBtn)
+    { class: 'dc-app-bar' },
+    h('div', { class: 'dc-app-left' }, badgeEl, titleEl, subEl),
+    h('div', { class: 'dc-app-right' }, muteBtn, deafBtn, leaveBtn, exitBtn)
   );
 
-  const body = h('div', { class: 'psb-body dcw-body loading' }, h('div', { class: 'su-web-load', html: '<span class="spinner"></span>' }));
-  // Synchronous reparent from #dcw-bg-host keeps the live WebView2 & WebRTC call intact.
+  const splash = h('div', { class: 'dc-splash' }, discordMark());
+  const body = h('div', { class: 'dc-app-body' }, splash);
+  // Synchronous reparent from #dcw-bg-host keeps live WebView2 & WebRTC call intact.
   body.prepend(w);
-  if (w._ready) body.classList.remove('loading');
 
-  const frame = h('div', { class: 'psb-frame dcw-frame' }, head, body);
-  const hints = h('div', { class: 'psb-hints' });
-  renderHints(hints, [
-    ['zoom', 'Zoom'],
-    ['options', 'Options'],
-    ['back', 'Close'],
-  ]);
-  const stage = h('div', { class: 'psb-stage dcw-stage' }, frame, hints);
-  const root = h('div', { class: 'overlay psb-overlay dcw-overlay' }, stage);
-
+  const root = h('div', { class: `overlay dc-app${w._ready ? '' : ' loading'}` }, bar, body);
   const pointer = new WebPointer(body, { getWeb: () => w, onWake: () => pointer.show() });
 
   const syncHeader = () => {
@@ -561,12 +565,14 @@ export async function openDiscordChat() {
       muteBtn.style.display = '';
       deafBtn.style.display = '';
       leaveBtn.style.display = '';
+      exitBtn.innerHTML = `${icon('back')}<span>${escapeHtml(t('Back (Keep Call)'))}</span>`;
     } else {
-      subEl.textContent = t('Messages and voice calls');
+      subEl.textContent = '';
       subEl.classList.remove('live');
       muteBtn.style.display = 'none';
       deafBtn.style.display = 'none';
       leaveBtn.style.display = 'none';
+      exitBtn.innerHTML = `${icon('close')}<span>${escapeHtml(t('Close Discord'))}</span>`;
     }
   };
 
@@ -578,12 +584,7 @@ export async function openDiscordChat() {
   muteBtn.addEventListener('click', () => (sfx.select(), clickControl(w, 'mute')));
   deafBtn.addEventListener('click', () => (sfx.select(), clickControl(w, 'deaf')));
   leaveBtn.addEventListener('click', () => (sfx.select(), clickControl(w, 'leave')));
-  root.addEventListener('mousedown', (e) => {
-    if (e.target === root || e.target === stage) {
-      e.preventDefault();
-      finish();
-    }
-  });
+  exitBtn.addEventListener('click', () => (sfx.back(), finish()));
 
   const openMenu = async () => {
     const call = lastSnap.call?.active;
@@ -592,9 +593,9 @@ export async function openDiscordChat() {
       call ? { id: 'deaf', label: lastSnap.call.deafened ? 'Undeafen' : 'Deafen', icon: lastSnap.call.deafened ? 'headphones' : 'headphonesOff' } : null,
       call ? { id: 'leave', label: 'Leave Call', icon: 'phoneOff', danger: true } : null,
       !call ? { id: 'reload', label: 'Reload', icon: 'refresh' } : null,
-      { id: 'close', label: 'Close', icon: 'close' },
+      { id: 'close', label: call ? 'Back (Keep Call)' : 'Close Discord', icon: call ? 'back' : 'close' },
     ].filter(Boolean);
-    const choice = await optionsMenu({ title: 'Discord', anchor: head, items });
+    const choice = await optionsMenu({ title: 'Discord', anchor: bar, items });
     if (!choice || closed) return;
     if (choice.id === 'leave' || choice.id === 'mute' || choice.id === 'deaf') clickControl(w, choice.id);
     else if (choice.id === 'reload' && !lastSnap.call?.active) w.reload?.();
@@ -625,8 +626,9 @@ export async function openDiscordChat() {
     { dimApp: true, onClose: cleanup }
   );
 
-  activeOverlay = { ctl, root, body, web: w, head, pointer, syncHeader, close: finish };
+  activeOverlay = { ctl, root, body, web: w, head: bar, pointer, isLogin: false, syncHeader, close: finish };
   syncHeader();
+  emit('trailer-audio', true);
   sfx.open();
 
   if (w._ready) {
@@ -635,6 +637,7 @@ export async function openDiscordChat() {
   } else {
     waitReady(w).then(async (ok) => {
       if (!ok || closed) return;
+      root.classList.remove('loading');
       await injectPs5Skin(w).catch(() => {});
       readAndPublish(w).catch(() => {});
     });
@@ -643,13 +646,14 @@ export async function openDiscordChat() {
   snapPoll = setInterval(() => {
     if (closed || guest !== w || !w._ready) return;
     readAndPublish(w).catch(() => {});
-  }, 2500);
+  }, 3000);
 
   function cleanup() {
     if (closed) return;
     closed = true;
     clearInterval(snapPoll);
     pointer.destroy();
+    emit('trailer-audio', false);
     if (activeOverlay && activeOverlay.ctl === ctl) activeOverlay = null;
     if (guest === w) {
       ensureBgHost().prepend(w);
