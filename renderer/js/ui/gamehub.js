@@ -27,9 +27,21 @@ const STEAM_LANG = { de: 'german', fr: 'french', es: 'spanish', pt: 'brazilian',
 const storeLang = () => STEAM_LANG[language()] || 'english';
 const reqCache = new Map();
 const reqInFlight = new Map();
-const normReqTitle = (s) => String(s || '').toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const REQ_CACHE_MAX = 200;
+const REQ_NEG_TTL_MS = 60_000;
+export const normReqTitle = (s) =>
+  String(s || '')
+    .toLowerCase()
+    .replace(/[™®©]/g, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim();
 
-function reqCacheKey(g) {
+export function _resetReqCache() {
+  reqCache.clear();
+  reqInFlight.clear();
+}
+
+export function reqCacheKey(g) {
   return `${language() || 'en'}|${g.source || ''}|${g.steamAppId || ''}|${g.epicSlug || ''}|${g.store3nSlug || ''}|${g.storeId || ''}|${g.id || ''}`;
 }
 
@@ -37,20 +49,41 @@ function canLoadRequirements(g) {
   return !!(g && (g.steamAppId || g.source === 'epic' || g.source === 'store3n'));
 }
 
-function peekRequirements(g) {
-  return reqCache.get(reqCacheKey(g));
+function readReqCache(key) {
+  const entry = reqCache.get(key);
+  if (!entry) return { hit: false, value: null };
+  if (entry.exp <= Date.now()) {
+    reqCache.delete(key);
+    return { hit: false, value: null };
+  }
+  return { hit: true, value: entry.value };
 }
 
-function pickReq(d) {
+function writeReqCache(key, value) {
+  reqCache.delete(key);
+  reqCache.set(key, { value, exp: value ? Infinity : Date.now() + REQ_NEG_TTL_MS });
+  while (reqCache.size > REQ_CACHE_MAX) {
+    const oldest = reqCache.keys().next().value;
+    reqCache.delete(oldest);
+  }
+}
+
+function peekRequirements(g) {
+  const entry = readReqCache(reqCacheKey(g));
+  return entry.hit ? entry.value : undefined;
+}
+
+export function pickReq(d) {
   if (!d || (!d.minimum && !d.recommended)) return null;
   const minimum = String(d.minimum || '').trim();
   const recommended = String(d.recommended || '').trim();
   return minimum || recommended ? { minimum, recommended } : null;
 }
 
-async function fetchRequirements(g) {
+export async function fetchRequirements(g) {
   const key = reqCacheKey(g);
-  if (reqCache.has(key)) return reqCache.get(key);
+  const cached = readReqCache(key);
+  if (cached.hit) return cached.value;
   if (reqInFlight.has(key)) return reqInFlight.get(key);
   const job = (async () => {
     const lang = storeLang();
@@ -67,24 +100,28 @@ async function fetchRequirements(g) {
       }
       if (!res && g.name) {
         const want = normReqTitle(g.name);
-        const er = await api.epicstoreSearch(g.name, lang).catch(() => null);
-        const match = (er && er.items || []).find((x) => normReqTitle(x.name) === want);
-        if (match) {
-          res = pickReq(await api.epicstoreProduct(match.slug || '', match.appid || '', lang).catch(() => null));
+        if (want) {
+          const er = await api.epicstoreSearch(g.name, lang).catch(() => null);
+          const match = ((er && er.items) || []).find((x) => normReqTitle(x.name) === want);
+          if (match) {
+            res = pickReq(await api.epicstoreProduct(match.slug || '', match.appid || '', lang).catch(() => null));
+          }
         }
       }
       if (!res && g.name) {
         const want = normReqTitle(g.name);
-        const sr = await api.searchSteam(g.name).catch(() => null);
-        const match = (Array.isArray(sr) ? sr : []).find((x) => normReqTitle(x.name) === want);
-        if (match && match.appid) {
-          res = pickReq(await api.storeApp(String(match.appid), lang).catch(() => null));
+        if (want) {
+          const sr = await api.searchSteam(g.name).catch(() => null);
+          const match = (Array.isArray(sr) ? sr : []).find((x) => normReqTitle(x.name) === want);
+          if (match && match.appid) {
+            res = pickReq(await api.storeApp(String(match.appid), lang).catch(() => null));
+          }
         }
       }
     } else if (g.steamAppId) {
       res = pickReq(await api.storeApp(String(g.steamAppId), lang).catch(() => null));
     }
-    reqCache.set(key, res);
+    writeReqCache(key, res);
     return res;
   })().finally(() => {
     reqInFlight.delete(key);
@@ -93,7 +130,7 @@ async function fetchRequirements(g) {
   return job;
 }
 
-function formatReqLine(line) {
+export function formatReqLine(line) {
   const idx = line.indexOf(':');
   if (idx > 0 && idx < 28) {
     return `<strong>${escapeHtml(line.slice(0, idx + 1))}</strong> ${escapeHtml(line.slice(idx + 1).trim())}`;
@@ -101,7 +138,7 @@ function formatReqLine(line) {
   return escapeHtml(line);
 }
 
-function reqHtml(s) {
+export function reqHtml(s) {
   return String(s || '')
     .split('\n')
     .map((raw) => {
@@ -113,13 +150,15 @@ function reqHtml(s) {
     .join('');
 }
 
-function reqPreviewHtml(req) {
-  const source = req.minimum || req.recommended || '';
-  const lines = source
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('# '))
-    .slice(0, 5);
+export function reqPreviewHtml(req) {
+  const extract = (src) =>
+    String(src || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !l.startsWith('# '))
+      .slice(0, 5);
+  let lines = extract(req && req.minimum);
+  if (!lines.length) lines = extract(req && req.recommended);
   return lines.map((l) => `<div class="req-line">${formatReqLine(l)}</div>`).join('');
 }
 

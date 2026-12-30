@@ -53,6 +53,8 @@ let activeOverlay = null;
 let callPollTimer = 0;
 let refreshInFlight = false;
 let settlingClose = false;
+let openGen = 0;
+let openingOverlay = false;
 let lastSnap = { signedIn: false, loading: false, user: null, friends: [], call: null, error: null };
 let bgCallNotified = false;
 let pendingClearCookies = false;
@@ -149,7 +151,8 @@ function startCallPoll() {
 }
 
 async function settleAfterClose(w) {
-  if (!w || guest !== w || activeOverlay || settlingClose) return;
+  if (!w || guest !== w || activeOverlay || openingOverlay || settlingClose) return;
+  const gen = openGen;
   settlingClose = true;
   try {
     if (w._ready) {
@@ -158,7 +161,7 @@ async function settleAfterClose(w) {
         new Promise((r) => setTimeout(r, 450)),
       ]);
     }
-    if (guest !== w || activeOverlay) return;
+    if (guest !== w || activeOverlay || openingOverlay || gen !== openGen) return;
     if (lastSnap.call?.active) {
       startCallPoll();
       if (!bgCallNotified) {
@@ -306,16 +309,17 @@ async function readSnapshot(web) {
 
 async function readAndPublish(web) {
   const snap = await readSnapshot(web);
-  if (!snap) return lastSnap;
+  if (!snap || web !== guest || !web.isConnected) return lastSnap;
   lastSnap = snap;
   try {
     const clean = await api.discordWebPublish(snap);
+    if (web !== guest || !web.isConnected) return lastSnap;
     if (clean) lastSnap = clean;
   } catch {}
   if (activeOverlay && activeOverlay.syncHeader) activeOverlay.syncHeader();
   if (lastSnap.call?.active) {
     if (!activeOverlay) startCallPoll();
-  } else if (!activeOverlay && !refreshInFlight && !settlingClose) {
+  } else if (!activeOverlay && !openingOverlay && !refreshInFlight && !settlingClose) {
     destroyGuest(web);
   }
   return lastSnap;
@@ -347,8 +351,8 @@ async function clickControl(web, kind) {
     target.click();
     return true;
   })()`).catch(() => false);
-  setTimeout(() => guest && !guest._parked && readAndPublish(guest).catch(() => {}), 300);
-  setTimeout(() => guest && !guest._parked && readAndPublish(guest).catch(() => {}), 950);
+  setTimeout(() => guest === web && !web._parked && web.isConnected && readAndPublish(web).catch(() => {}), 300);
+  setTimeout(() => guest === web && !web._parked && web.isConnected && readAndPublish(web).catch(() => {}), 950);
   return !!ok;
 }
 
@@ -360,12 +364,15 @@ async function runWebAction(cmd) {
     const w = ensureGuest({ startUrl: DISCORD_ME });
     await waitReady(w);
   }
-  await ensureUnparked(guest);
-  await clickControl(guest, cmd.action);
+  const target = guest;
+  if (!target) return;
+  await ensureUnparked(target);
+  if (target !== guest || !target.isConnected) return;
+  await clickControl(target, cmd.action);
   if (cmd.action === 'leave' && !activeOverlay) {
-    setTimeout(() => guest && !activeOverlay && !lastSnap.call?.active && destroyGuest(guest), 1200);
-  } else if (!activeOverlay && !lastSnap.call?.active) {
-    destroyGuest(guest);
+    setTimeout(() => target === guest && !activeOverlay && !openingOverlay && !lastSnap.call?.active && destroyGuest(target), 1200);
+  } else if (target === guest && !activeOverlay && !openingOverlay && !lastSnap.call?.active) {
+    destroyGuest(target);
   }
 }
 
@@ -408,6 +415,7 @@ export function initDiscordWeb() {
 }
 
 export function signInDiscordWeb({ fresh = false } = {}) {
+  openGen++;
   if (activeOverlay) activeOverlay.close();
   parkYouTube();
   const wipe = fresh || pendingClearCookies || !state.settings.discordWebConnected;
@@ -548,11 +556,19 @@ export async function prepareDiscordForOverlay() {
 }
 
 export async function openDiscordChat() {
-  if (activeOverlay) activeOverlay.close();
-  // Ensure YouTube TV is parked & suspended before opening Discord full-screen.
-  parkYouTube();
-  const w = ensureGuest({ startUrl: DISCORD_ME });
-  await ensureUnparked(w);
+  const gen = ++openGen;
+  openingOverlay = true;
+  let w;
+  try {
+    if (activeOverlay) activeOverlay.close();
+    // Ensure YouTube TV is parked & suspended before opening Discord full-screen.
+    parkYouTube();
+    w = ensureGuest({ startUrl: DISCORD_ME });
+    await ensureUnparked(w);
+    if (gen !== openGen || guest !== w || !w.isConnected) return null;
+  } finally {
+    if (gen === openGen) openingOverlay = false;
+  }
 
   let zoom = 1;
   let closed = false;

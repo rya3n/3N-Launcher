@@ -15,6 +15,23 @@ import { t } from '../i18n.js';
 const DEAD = 0.18; // stick travel ignored around the middle
 const WHEEL = 120; // one notch of a mouse wheel
 
+export const FIELD_HIT_PAD = 12;
+export const LABEL_HIT_PAD = 4;
+
+export function stripInvisibleChars(s) {
+  return String(s || '').replace(/[\u200B-\u200D\uFEFF]/g, '');
+}
+
+export function isPointInField(clickAt, rect, labelRects = [], zoom = 1, pad = FIELD_HIT_PAD, labelPad = LABEL_HIT_PAD) {
+  if (!clickAt || typeof clickAt.x !== 'number' || typeof clickAt.y !== 'number') return true;
+  const z = zoom > 0 ? zoom : 1;
+  const hx = clickAt.x / z;
+  const hy = clickAt.y / z;
+  const hit = (r, p) =>
+    !!(r && r.width > 0 && r.height > 0 && hx >= r.left - p && hx <= r.right + p && hy >= r.top - p && hy <= r.bottom + p);
+  return hit(rect, pad) || (Array.isArray(labelRects) && labelRects.some((lr) => hit(lr, labelPad)));
+}
+
 export class WebPointer {
   /**
    * @param {HTMLElement} box   what the page fills (the pointer is drawn in it)
@@ -167,8 +184,6 @@ export class WebPointer {
     try {
       zoom = web.getZoomFactor() || 1;
     } catch {}
-    const hitX = clickAt ? clickAt.x / zoom : null;
-    const hitY = clickAt ? clickAt.y / zoom : null;
     let field = null;
     try {
       field = await web.executeJavaScript(`(() => {
@@ -178,25 +193,22 @@ export class WebPointer {
         const text = el.isContentEditable || el.tagName === 'TEXTAREA' ||
           (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color', 'hidden'].includes(type));
         if (!text || el.disabled || el.readOnly) return null;
+        const box = (r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height });
         const r = el.getBoundingClientRect();
-        const hx = ${JSON.stringify(hitX)};
-        const hy = ${JSON.stringify(hitY)};
-        if (typeof hx === 'number' && typeof hy === 'number') {
-          const hit = (rect, pad = 12) => rect && rect.width > 0 && rect.height > 0 && hx >= rect.left - pad && hx <= rect.right + pad && hy >= rect.top - pad && hy <= rect.bottom + pad;
-          const labelHit = el.labels && Array.from(el.labels).some((lb) => hit(lb.getBoundingClientRect(), 4));
-          if (!hit(r, 12) && !labelHit) return null;
-        }
+        const labelRects = el.labels ? Array.from(el.labels).map((lb) => box(lb.getBoundingClientRect())) : [];
         window.__ps5Field = el;
         const label = (el.getAttribute('aria-label') || el.placeholder || (el.labels && el.labels[0] && el.labels[0].textContent) || '').trim();
-        const rawValue = el.isContentEditable ? (el.textContent || '').replace(/[\\u200B-\\u200D\\uFEFF]/g, '') : (el.value || '');
+        const rawValue = el.isContentEditable ? (el.textContent || '') : (el.value || '');
         const sendOnDone = !!(el.isContentEditable && el.getAttribute('role') === 'textbox');
-        return { password: type === 'password', value: rawValue, label: label.slice(0, 60), rect: [r.left, r.top, r.width, r.height], sendOnDone, isEditable: !!el.isContentEditable };
+        return { password: type === 'password', value: rawValue, label: label.slice(0, 60), rect: box(r), labelRects, sendOnDone, isEditable: !!el.isContentEditable };
       })()`);
     } catch {}
     if (!field || this.dead) return false;
+    if (!isPointInField(clickAt, field.rect, field.labelRects, zoom)) return false;
+    if (field.isEditable) field.value = stripInvisibleChars(field.value);
     // Where the field is on screen, for the keyboard to go next to it.
     const wr = web.getBoundingClientRect();
-    const [fx, fy, fw, fh] = field.rect;
+    const { left: fx, top: fy, width: fw, height: fh } = field.rect;
     const left = wr.left + fx * zoom;
     const top = wr.top + fy * zoom;
     const anchor = { left, top, width: fw * zoom, height: fh * zoom, right: left + fw * zoom, bottom: top + fh * zoom };
@@ -229,6 +241,7 @@ export class WebPointer {
       if (this.dead || !web.isConnected) return true;
       try { await web.focus(); } catch {}
       await sleep(40);
+      if (this.dead || !web.isConnected) return true;
       await web.executeJavaScript(`(() => {
         const el = window.__ps5Field && window.__ps5Field.isConnected ? window.__ps5Field : document.activeElement;
         if (!el || el === document.body) return;
@@ -242,10 +255,13 @@ export class WebPointer {
           }
         }
       })()`);
+      if (this.dead || !web.isConnected) return true;
       if (v) await web.insertText(v);
       else await web.executeJavaScript(`document.execCommand('delete')`);
+      if (this.dead || !web.isConnected) return true;
       if (field.sendOnDone && v) {
         await sleep(50);
+        if (this.dead || !web.isConnected) return true;
         this.send({ type: 'keyDown', key: 'Enter' });
         this.send({ type: 'keyUp', key: 'Enter' });
       }

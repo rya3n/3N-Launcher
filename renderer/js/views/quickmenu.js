@@ -711,7 +711,7 @@ export class QuickMenu {
   cardSig1(c) {
     const st = party.state;
     const who = c.party && st && st.members ? st.members.map((m) => `${m.id}${m.speaking ? '*' : ''}`).join(',') : '';
-    const kind = c.trophies ? `tr${c.gameId}|${c.sum.unlocked}/${c.sum.total}|${c.sum.percent}|${c.next?.id || ''}` : c.media ? 'media' : c.party ? 'party' : c.download ? `dl${c.download}` : c.capture ? 'capture' : c.cloud ? `cloud${c.cloud}` : c.playing ? 'playing' : 'card';
+    const kind = c.trophies ? `tr${c.gameId}|${c.sum.unlocked}/${c.sum.total}|${c.sum.percent}|${c.next?.id || ''}` : c.media ? 'media' : c.party ? (c.webCall ? 'webparty' : 'party') : c.download ? `dl${c.download}` : c.capture ? 'capture' : c.cloud ? `cloud${c.cloud}` : c.playing ? 'playing' : 'card';
     return [kind, c.cap, c.title, c.sub, c.img, c.logo, c.tile ? c.tile.id : '', c.icon, c.media ? sys.art || '' : '', who].join('\u0001');
   }
 
