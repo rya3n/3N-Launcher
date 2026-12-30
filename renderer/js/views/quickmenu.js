@@ -1313,6 +1313,12 @@ export class QuickMenu {
           title: t(tb.label),
           html: (ps5Icon(tb.icon) || (RAIL_ICONS[tb.icon] ? railIcon(tb.icon) : icon(tb.icon))) + '<i class="gb-dot"></i>',
           onclick: () => {
+            const rpcReady = !!(party.state && party.state.status === 'ready' && !webSignedIn());
+            if (tb.id === 'discord' && !rpcReady) {
+              sfx.select();
+              this.activateDiscordIcon();
+              return;
+            }
             this.zone = 'rail';
             this.switchTab(tb.id);
           },
@@ -2429,6 +2435,14 @@ export class QuickMenu {
     }
   }
 
+  activateDiscordIcon() {
+    if (webSignedIn() || state.settings.discordWebConnected) {
+      this.openDiscordFriend({ fullMode: true });
+    } else {
+      this.startDiscordLogin();
+    }
+  }
+
   async startDiscordLogin() {
     this.close();
     if (this.overlay) {
@@ -3203,7 +3217,11 @@ export class QuickMenu {
           this.switchTab(p.tabs[next].id);
         }
       } else if (action === 'right' || action === 'confirm') {
-        if (p.nav.els.length) {
+        const rpcReady = !!(party.state && party.state.status === 'ready' && !webSignedIn());
+        if (action === 'confirm' && p.tabs[p.railIndex]?.id === 'discord' && !rpcReady) {
+          sfx.select();
+          this.activateDiscordIcon();
+        } else if (p.nav.els.length) {
           this.zone = 'panel';
           sfx.move();
           this.applyFocus();
