@@ -2247,7 +2247,7 @@ export class QuickMenu {
     const st = party.state;
     const openSetup = () => {
       this.close();
-      this.router.open('settings', { category: 'users', section: 1 });
+      this.router.open('settings', { category: 'users', section: 'Discord' });
     };
     if (!st || st.status === 'setup') {
       return {

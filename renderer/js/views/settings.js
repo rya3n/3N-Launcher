@@ -54,6 +54,8 @@ export class SettingsView {
     on('discord', () => this.active && this.cat && this.cat.id === 'users' && rerender());
     on('spotify', () => this.active && this.cat && this.cat.id === 'users' && rerender());
     on('steamfriends', () => this.active && this.cat && this.cat.id === 'users' && rerender());
+    on('steamaccount', () => this.active && this.cat && this.cat.id === 'users' && rerender());
+    on('profile-changed', () => this.active && this.cat && this.cat.id === 'users' && rerender());
     on('ra', () => this.active && this.cat && this.cat.id === 'users' && rerender());
     on('epic', () => this.active && this.cat && this.cat.id === 'users' && rerender());
     on('xbox', () => this.active && this.cat && this.cat.id === 'users' && rerender());

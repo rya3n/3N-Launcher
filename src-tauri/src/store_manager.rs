@@ -49,6 +49,7 @@ const MIN_POST_DOWNLOAD_WAIT_MS: u64 = 8_000;
 const IN_PROGRESS_QUIET_MS: u64 = 60_000;
 const CLOUD_MAX_WAIT_MS: u64 = 120_000;
 
+#[cfg(test)]
 pub const STEAM_LIGHTWEIGHT_ARGS: &[&str] = &["-silent", "-nochatui", "-nofriendsui"];
 pub const STEAM_LAUNCH_PREFIX: &str = "-silent -nochatui -nofriendsui";
 

@@ -41,6 +41,10 @@ fn kind_of(partition: &str) -> Option<Kind> {
             start: Regex::new(r"^https://www\.youtube\.com/tv$").unwrap(),
             hosts: Regex::new(r"^(?:(?:www|accounts|consent)\.)?youtube\.com$|^(?:accounts|consent)\.google\.com$").unwrap(),
         }),
+        "persist:steam" => Some(Kind {
+            start: Regex::new(r"(?i)^https://steamcommunity\.com/login/home/?").unwrap(),
+            hosts: Regex::new(r"(?i)^(?:steamcommunity\.com|(?:[a-z0-9-]+\.)*steampowered\.com|(?:[a-z0-9-]+\.)*steamstatic\.com)$").unwrap(),
+        }),
         "persist:sgdb" => Some(Kind {
             start: Regex::new(r"(?i)^https://(www\.)?steamgriddb\.com/").unwrap(),
             hosts: Regex::new(r"(?i)^(?:www\.)?steamgriddb\.com$|^steamcommunity\.com$|^(?:[a-z0-9-]+\.)*steampowered\.com$").unwrap(),
@@ -245,6 +249,8 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
     let visible = a["visible"] != false;
     let profile = partition.trim_start_matches("persist:").to_string();
     let browser_guest = partition == "persist:browser";
+    let clear_cookies = a["clearCookies"] == true
+        && matches!(partition.as_str(), "persist:steam" | "persist:epic" | "persist:xbox");
     on_ui(app, move || unsafe {
         let env = env.get();
         let parent = parent.get();
@@ -292,7 +298,7 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
                 let _ = controller.Close();
                 return Ok(());
             }
-            setup_guest(id, &controller, &core, hosts.clone(), &ua, &src, tv, browser_guest, extension.as_deref());
+            setup_guest(id, &controller, &core, hosts.clone(), &ua, &src, tv, browser_guest, clear_cookies, extension.as_deref());
             let pending = with_guest(id, |g| {
                 g.controller = Some(controller.clone());
                 g.core = Some(core.clone());
@@ -345,7 +351,7 @@ impl<T> SendBox<T> {
     }
 }
 
-unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICoreWebView2, hosts: Regex, ua: &str, src: &str, tv: bool, allow_clipboard: bool, extension: Option<&std::path::Path>) {
+unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICoreWebView2, hosts: Regex, ua: &str, src: &str, tv: bool, allow_clipboard: bool, clear_cookies: bool, extension: Option<&std::path::Path>) {
     let mut token = 0i64;
     if let Ok(settings) = core.Settings() {
         let _ = settings.SetAreDevToolsEnabled(cfg!(debug_assertions));
@@ -513,6 +519,13 @@ unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICor
         event(id, "filter-unavailable", json!({}));
         navigate_tv(id, core, &HSTRING::from(src));
         return;
+    }
+    if clear_cookies {
+        if let Ok(c2) = core.cast::<ICoreWebView2_2>() {
+            if let Ok(cm) = c2.CookieManager() {
+                let _ = cm.DeleteAllCookies();
+            }
+        }
     }
     let _ = core.Navigate(&HSTRING::from(src));
 }

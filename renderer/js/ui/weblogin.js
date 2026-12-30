@@ -23,7 +23,7 @@ import { t } from '../i18n.js';
  *   done), false to start over on the sign-in page, null to keep waiting.
  * Resolves with the code, or null when the user backs out.
  */
-export function webSignIn({ title, sub, partition, start, check }) {
+export function webSignIn({ title, sub, partition, start, check, clearCookies = false }) {
   return new Promise((resolve) => {
     const box = h('div', { class: 'el-web loading' }, h('div', { class: 'su-web-load', html: '<span class="spinner"></span>' }));
     let web = null;
@@ -36,6 +36,7 @@ export function webSignIn({ title, sub, partition, start, check }) {
       const w = document.createElement('webview');
       w.className = 'su-webview';
       w.setAttribute('partition', partition);
+      if (clearCookies) w.setAttribute('clearcookies', '1');
       // Sign-in pop-ups (another account's sign-in) open in this same view.
       w.setAttribute('allowpopups', '');
       w.setAttribute('useragent', navigator.userAgent.replace(/ (?:Electron|ps5[\w-]*)\/\S+/gi, ''));
@@ -133,6 +134,47 @@ export function webSignIn({ title, sub, partition, start, check }) {
       resolve(code);
     }
   });
+}
+
+/* Steam ------------------------------------------------------------- */
+
+const STEAM_LOGIN = 'https://steamcommunity.com/login/home/?goto=my/profile';
+
+/** Steam's sign-in page: resolves with { steamId64, persona, avatarUrl } or null. */
+export async function steamLoginPage({ fresh = true } = {}) {
+  const r = await webSignIn({
+    title: 'Sign In to Steam',
+    sub: 'Sign in on Steam’s page below (password or Steam Guard QR code). Your Steam profile picture will be applied automatically.',
+    partition: 'persist:steam',
+    start: STEAM_LOGIN,
+    clearCookies: fresh,
+    async check(url, web) {
+      if (!web._ready || !url) return null;
+      if (/\/login\b/i.test(url)) return null;
+      if (!/^https:\/\/steamcommunity\.com\//i.test(url)) return null;
+      const raw = await web.executeJavaScript(`(() => {
+        try {
+          const idFromGlobal = typeof g_steamID === 'string' && /^\\d{17}$/.test(g_steamID) ? g_steamID : '';
+          const m = location.pathname.match(/\\/profiles\\/(\\d{17})/);
+          const steamId64 = idFromGlobal || (m ? m[1] : '');
+          if (!steamId64) return null;
+          const pEl = document.querySelector('.actual_persona_name, #account_pulldown');
+          const persona = pEl ? pEl.textContent.trim() : '';
+          const img = document.querySelector('.playerAvatarAutoSizeInner img[src*="steamstatic"], .user_avatar img[src*="steamstatic"], .profile_header img[src*="steamstatic"]');
+          let avatarUrl = img ? (img.currentSrc || img.src || '') : '';
+          if (avatarUrl) {
+            avatarUrl = avatarUrl.replace(/_(medium|icon)\\.(jpg|jpeg|png|webp)(\\?.*)?$/i, '_full.$2');
+          }
+          return JSON.stringify({ steamId64, persona, avatarUrl });
+        } catch {
+          return null;
+        }
+      })()`);
+      if (!raw || raw === 'null') return null;
+      return raw;
+    },
+  });
+  return r ? JSON.parse(r) : null;
 }
 
 /* Epic Games -------------------------------------------------------- */

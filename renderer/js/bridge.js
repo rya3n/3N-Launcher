@@ -67,6 +67,9 @@
     getInfo: 'info:get',
     steamProfileView: 'profile:steamView',
     openSteamClient: 'profile:steamOpen',
+    steamWebLogin: 'steam:webLogin',
+    steamWebLogout: 'steam:webLogout',
+    steamSyncAvatar: 'steam:syncAvatar',
     setSettings: 'settings:set',
     getGpuPreference: 'gpu:getPreference',
     setGpuPreference: 'gpu:setPreference',
@@ -663,7 +666,7 @@
       if (!el._made && src) {
         el._made = true;
         el._url = src;
-        webCall('create', { id: el._id, src, partition: el.getAttribute('partition') || '', ua: el.getAttribute('useragent') || '', rect, radius: Math.round(radius * dpr), visible: false }).then((ok) => {
+        webCall('create', { id: el._id, src, partition: el.getAttribute('partition') || '', ua: el.getAttribute('useragent') || '', clearCookies: el.hasAttribute('clearcookies'), rect, radius: Math.round(radius * dpr), visible: false }).then((ok) => {
           if (!el.isConnected) return webCall('destroy', { id: el._id });
           if (!ok) el.dispatchEvent(new Event('did-fail-load'));
         }).catch(() => el.dispatchEvent(new Event('did-fail-load')));

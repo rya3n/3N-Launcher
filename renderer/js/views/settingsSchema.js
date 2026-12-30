@@ -3,12 +3,13 @@
 
 // Declarative settings tree: categories → sections → items.
 
-import { api, state, refreshInfo, pushNotification, setSetting, isInstalled } from '../state.js';
+import { api, state, refreshInfo, refreshSteamView, pushNotification, setSetting, isInstalled } from '../state.js';
 import { fmtBytes, escapeHtml } from '../util.js';
 import { confirmDialog, optionsMenu, infoDialog } from '../ui/dialogs.js';
 import { openBrowser } from '../ui/browser.js';
 import { update, loadUpdate, checkUpdate, downloadUpdate, installUpdate, updateStatus } from '../updates.js';
 import { ytdlp, loadYtdlp } from '../thememusic.js';
+import { steamAccountItems } from '../steamAccount.js';
 import { epicItems, loadEpic } from '../epic.js';
 import { xboxItems, loadXbox } from '../xbox.js';
 import { AVATARS } from '../ui/avatar.js';
@@ -1684,15 +1685,13 @@ export function buildSchema(router) {
             { type: 'note', label: 'Add more users, or switch between them, on the welcome screen when the launcher starts.' },
           ],
         },
+        { label: 'Steam', items: steamAccountItems, onEnter: () => refreshSteamView() },
+        { label: 'Epic Games', items: epicItems, onEnter: () => loadEpic() },
+        { label: 'Xbox', items: xboxItems, onEnter: () => loadXbox() },
         { label: 'Discord', items: discordItems, onEnter: () => loadDiscord() },
         { label: 'Spotify', items: spotifyItems, onEnter: () => loadSpotify() },
         { label: 'Steam Friends', items: steamFriendsItems, onEnter: () => loadFriends() },
         { label: 'Achievements', items: achievementItems, onEnter: () => loadRa() },
-        {
-          label: 'Linked Platforms',
-          items: () => [{ type: 'info', label: 'Steam', value: state.info.steam ? state.info.steam.persona || 'Signed in' : 'Not detected' }, ...epicItems(), ...xboxItems()],
-          onEnter: () => (loadEpic(), loadXbox()),
-        },
       ],
     },
     {

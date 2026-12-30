@@ -53,18 +53,13 @@ async function sync() {
 
 export function profileRows(setup = false) {
   const p = active();
-  const linked = state.steamView?.accounts?.find(a => a.id === p.steamId64);
   const rows = [
     {type:'action',label:'Login Passcode',value:hasPasscode(p)?'On':'Off', run: el => manageProfilePasscode(p,el)},
-    {type:'action',label:'Steam Account',value:p.steamId64 ? linked?.name || 'Unavailable' : 'Current', run:el => linkSteam(p,el)}
   ];
-  if (setup) return [{type:'text',key:'profileName',label:'Profile Name'}, ...rows];
-  if (p.steamId64) rows.push(
-    {type:'action',label:'Check Steam Account',run:() => checkSteamAccount()},
-    {type:'toggle',key:'steamSwitchPrompt',label:'Ask to open Steam when accounts differ'},
-    {type:'action',label:'Refresh Owned Steam Games',run:sync}
-  );
-  rows.push({type:'toggle',label:'Hide expired Steam packages',get:() => !!state.settings.filterExpiredSteam,
-    set:async v => { await setSetting('filterExpiredSteam',v); await refreshSteamView(); }});
+  if (setup) {
+    const linked = state.steamView?.accounts?.find(a => a.id === p.steamId64);
+    rows.push({type:'action',label:'Steam Account',value:p.steamId64 ? linked?.name || 'Unavailable' : 'Current', run:el => linkSteam(p,el)});
+    return [{type:'text',key:'profileName',label:'Profile Name'}, ...rows];
+  }
   return rows;
 }

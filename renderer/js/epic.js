@@ -34,13 +34,6 @@ const clean = (err) => String((err && err.message) || err).replace(/^Error invok
 export async function epicSignIn() {
   const s = epic.state || {};
   if (!s.installed) {
-    const ok = await confirmDialog({
-      title: 'Sign in to Epic Games?',
-      message:
-        'Epic games download through Legendary, a free open-source Epic Games client. It is downloaded once from its GitHub page (about 18 MB) and kept up to date by the launcher. Then you sign in on Epic’s own page.',
-      confirmLabel: 'Download',
-    });
-    if (!ok) return false;
     try {
       epic.state = await api.legendaryInstall();
       emit('epic');

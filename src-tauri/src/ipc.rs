@@ -184,6 +184,9 @@ pub async fn dispatch(app: AppHandle, from: String, channel: &str, args: Vec<Val
             winapi::open_external("steam://open/main");
             Ok(Value::Null)
         }
+        "steam:webLogin" => crate::steam_profile::web_login(&app, &arg(&args, 0)).await,
+        "steam:webLogout" => crate::steam_profile::web_logout(&app),
+        "steam:syncAvatar" => crate::steam_profile::sync_avatar_now(&app).await,
         "info:get" => Ok(info(&app)),
         "gpu:getPreference" => crate::gpu::gpu_preference(None),
         "gpu:setPreference" => crate::gpu::gpu_preference(Some(&arg(&args, 0))),
