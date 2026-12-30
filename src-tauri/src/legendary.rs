@@ -41,6 +41,111 @@ const REFRESH_EVERY: u64 = 6 * 60 * 60;
 /// A newer Legendary is looked for this often (only while signed in).
 const TOOL_CHECK_EVERY: i64 = 7 * 24 * 60 * 60 * 1000;
 const MIB: f64 = 1024.0 * 1024.0;
+const EPIC_CDNS: &[&str] = &[
+    "fastly-download.epicgames.com",
+    "epicgames-download1.akamaized.net",
+    "cloudflare.epicgamescdn.com",
+];
+const CDN_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EpicCdnChoice {
+    host: &'static str,
+    use_no_https: bool,
+}
+
+static CDN_CACHE: LazyLock<Mutex<Option<(std::time::Instant, EpicCdnChoice)>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+fn optimal_workers(logical_cpus: usize) -> usize {
+    logical_cpus.saturating_mul(2).clamp(12, 24)
+}
+
+fn optimal_shared_memory_mib(logical_cpus: usize) -> usize {
+    if logical_cpus >= 8 { 2048 } else { 1024 }
+}
+
+fn build_install_args(
+    app_name: &str,
+    install_dest: Option<(&str, &str)>,
+    workers: usize,
+    shared_memory_mib: usize,
+    cdn: Option<EpicCdnChoice>,
+) -> Vec<String> {
+    let mut args = vec![
+        "-y".to_string(),
+        "install".to_string(),
+        app_name.to_string(),
+        "--skip-sdl".to_string(),
+        "--skip-dlcs".to_string(),
+        "--max-workers".to_string(),
+        workers.to_string(),
+        "--max-shared-memory".to_string(),
+        shared_memory_mib.to_string(),
+    ];
+    if let Some(c) = cdn {
+        args.push("--preferred-cdn".to_string());
+        args.push(c.host.to_string());
+        if c.use_no_https {
+            args.push("--no-https".to_string());
+        }
+    }
+    if let Some((base, folder)) = install_dest {
+        args.push("--base-path".to_string());
+        args.push(base.to_string());
+        args.push("--game-folder".to_string());
+        args.push(folder.to_string());
+    }
+    args
+}
+
+async fn probe_scheme(https: bool) -> Option<&'static str> {
+    let scheme = if https { "https" } else { "http" };
+    let mut handles = Vec::with_capacity(EPIC_CDNS.len());
+    for &host in EPIC_CDNS {
+        handles.push(tokio::spawn(async move {
+            let url = format!("{scheme}://{host}/");
+            let started = std::time::Instant::now();
+            let res = crate::metadata::client()
+                .head(&url)
+                .timeout(Duration::from_secs(2))
+                .send()
+                .await;
+            res.ok().map(|_| (started.elapsed(), host))
+        }));
+    }
+    let mut best: Option<(Duration, &'static str)> = None;
+    for h in handles {
+        if let Ok(Some((elapsed, host))) = h.await {
+            if best.is_none_or(|(b, _)| elapsed < b) {
+                best = Some((elapsed, host));
+            }
+        }
+    }
+    best.map(|(_, host)| host)
+}
+
+async fn probe_fastest_epic_cdn() -> Option<EpicCdnChoice> {
+    {
+        let cache = CDN_CACHE.lock().unwrap();
+        if let Some((at, choice)) = *cache {
+            if at.elapsed() < CDN_CACHE_TTL {
+                return Some(choice);
+            }
+        }
+    }
+    // Bulk game chunks are SHA-1 verified by Legendary; HTTP avoids Python TLS overhead
+    // per chunk (matching the official Epic Games Launcher). Fall back to HTTPS if port 80 fails.
+    let choice = if let Some(host) = probe_scheme(false).await {
+        Some(EpicCdnChoice { host, use_no_https: true })
+    } else {
+        probe_scheme(true).await.map(|host| EpicCdnChoice { host, use_no_https: false })
+    };
+    if let Some(c) = choice {
+        *CDN_CACHE.lock().unwrap() = Some((std::time::Instant::now(), c));
+    }
+    choice
+}
 
 #[derive(Clone, Default)]
 struct Job {
@@ -1006,10 +1111,24 @@ async fn run_job(app: &AppHandle, app_name: &str) {
             }
         }
     }
-    let mut args: Vec<String> = vec!["-y".into(), "install".into(), app_name.into(), "--skip-sdl".into(), "--skip-dlcs".into()];
-    if job.install && !installed_in(&data).contains_key(app_name) {
-        args.extend(["--base-path".into(), job.base.clone(), "--game-folder".into(), job.folder.clone()]);
-    }
+    let logical_cpus = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(8);
+    let workers = optimal_workers(logical_cpus);
+    let shm = optimal_shared_memory_mib(logical_cpus);
+    let cdn = probe_fastest_epic_cdn().await;
+    let install_dest = (job.install && !installed_in(&data).contains_key(app_name))
+        .then_some((job.base.as_str(), job.folder.as_str()));
+    let args = build_install_args(app_name, install_dest, workers, shm, cdn);
+    crate::debug::note(
+        "legendary",
+        json!({
+            "event": "downloadTuning",
+            "app": app_name,
+            "workers": workers,
+            "shmMib": shm,
+            "cdn": cdn.map(|c| c.host),
+            "noHttps": cdn.is_some_and(|c| c.use_no_https),
+        }),
+    );
     let mut child = match command(&data, &args).spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -1178,6 +1297,52 @@ fn uninstall_requires_matching_legendary_installation() {
     assert!(validate_install(installed, "other", &here).is_err());
     assert!(validate_install(installed, "title", here.parent().unwrap()).is_err());
     assert!(validate_install(installed, "dlc", &here).is_err());
+}
+
+#[test]
+fn optimal_workers_and_shared_memory_scale_safely() {
+    assert_eq!(optimal_workers(4), 12);
+    assert_eq!(optimal_workers(8), 16);
+    assert_eq!(optimal_workers(12), 24);
+    assert_eq!(optimal_workers(32), 24);
+    assert_eq!(optimal_shared_memory_mib(4), 1024);
+    assert_eq!(optimal_shared_memory_mib(8), 2048);
+    assert_eq!(optimal_shared_memory_mib(12), 2048);
+}
+
+#[test]
+fn build_install_args_applies_cdn_and_tuning_flags() {
+    let http_args = build_install_args(
+        "MyApp",
+        Some((r"D:\Epic Games", "MyApp")),
+        24,
+        2048,
+        Some(EpicCdnChoice { host: "epicgames-download1.akamaized.net", use_no_https: true }),
+    );
+    assert!(http_args.contains(&"--max-workers".to_string()));
+    assert!(http_args.contains(&"24".to_string()));
+    assert!(http_args.contains(&"--max-shared-memory".to_string()));
+    assert!(http_args.contains(&"2048".to_string()));
+    assert!(http_args.contains(&"--preferred-cdn".to_string()));
+    assert!(http_args.contains(&"epicgames-download1.akamaized.net".to_string()));
+    assert!(http_args.contains(&"--no-https".to_string()));
+    assert!(http_args.contains(&"--base-path".to_string()));
+    assert!(http_args.contains(&"--game-folder".to_string()));
+
+    let https_args = build_install_args(
+        "MyApp",
+        None,
+        16,
+        2048,
+        Some(EpicCdnChoice { host: "fastly-download.epicgames.com", use_no_https: false }),
+    );
+    assert!(https_args.contains(&"--preferred-cdn".to_string()));
+    assert!(!https_args.contains(&"--no-https".to_string()));
+    assert!(!https_args.contains(&"--base-path".to_string()));
+
+    let plain_args = build_install_args("MyApp", None, 12, 1024, None);
+    assert!(!plain_args.contains(&"--preferred-cdn".to_string()));
+    assert!(!plain_args.contains(&"--no-https".to_string()));
 }
 
 /* ---------------------------------------------------------------- */

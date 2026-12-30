@@ -1085,8 +1085,10 @@ pub async fn optimize_now(app: &AppHandle) {
 }
 
 async fn optimize_pass(app: &AppHandle, force_trim: bool) {
-    let opt_steam = setting(app, "manageSteam") == true;
-    let opt_epic = setting(app, "manageEpic") == true;
+    let steam_dl_busy = crate::steamdownloads::has_active_steam_downloads(app);
+    let epic_dl_busy = crate::epicdownloads::has_active_epic_downloads(app);
+    let opt_steam = setting(app, "manageSteam") == true && !steam_dl_busy;
+    let opt_epic = setting(app, "manageEpic") == true && !epic_dl_busy;
     if !opt_steam && !opt_epic && OPTIMIZED_PIDS.lock().unwrap().is_empty() {
         return;
     }

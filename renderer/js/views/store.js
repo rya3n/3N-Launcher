@@ -214,7 +214,7 @@ export function heroOf(item) {
 /* Tiles                                                               */
 /* ------------------------------------------------------------------ */
 
-const SAFE_STORE3N_REPO_RE = /^https:\/\/github\.com\/(rya3n|snesrev|HarbourMasters|Zelda64Recomp|hedge-dev)\//;
+const SAFE_STORE3N_REPO_RE = /^https:\/\/github\.com\/rya3n\//;
 
 /** A picture from Steam's CDN (streamed, not saved); fallback when it isn't there. */
 function remoteImg(src, fallback = null, cls = '', eager = false) {
