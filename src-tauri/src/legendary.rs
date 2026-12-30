@@ -478,6 +478,26 @@ fn busy() -> bool {
 /* Sign-in                                                           */
 /* ---------------------------------------------------------------- */
 
+/// Refresh Legendary's cached OAuth access token via `legendary status`,
+/// serialized with a 5-minute cooldown so concurrent achievement requests never
+/// spawn duplicate helper processes.
+pub async fn refresh_auth(app: &AppHandle) -> bool {
+    static AUTH_REFRESH_LOCK: LazyLock<tokio::sync::Mutex<Option<std::time::Instant>>> =
+        LazyLock::new(|| tokio::sync::Mutex::new(None));
+    let mut last = AUTH_REFRESH_LOCK.lock().await;
+    if let Some(at) = *last {
+        if at.elapsed() < Duration::from_secs(300) {
+            return false;
+        }
+    }
+    let d = data(app);
+    if !exe_in(&d).exists() || !config_in(&d).join("user.json").exists() {
+        return false;
+    }
+    *last = Some(std::time::Instant::now());
+    matches!(run(app, &["status"], 20).await, Ok(out) if out.ok)
+}
+
 /// Sign in with the authorization code Epic's page showed. The tool is fetched first if needed.
 pub async fn login(app: &AppHandle, code: &str) -> Result<Value, String> {
     let code = code.trim().trim_matches('"').to_string();
