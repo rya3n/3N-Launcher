@@ -478,24 +478,28 @@ fn busy() -> bool {
 /* Sign-in                                                           */
 /* ---------------------------------------------------------------- */
 
+fn cooldown_result(last: Option<(std::time::Instant, bool)>, ttl: Duration) -> Option<bool> {
+    let (at, ok) = last?;
+    (at.elapsed() < ttl).then_some(ok)
+}
+
 /// Refresh Legendary's cached OAuth access token via `legendary status`,
 /// serialized with a 5-minute cooldown so concurrent achievement requests never
 /// spawn duplicate helper processes.
 pub async fn refresh_auth(app: &AppHandle) -> bool {
-    static AUTH_REFRESH_LOCK: LazyLock<tokio::sync::Mutex<Option<std::time::Instant>>> =
+    static AUTH_REFRESH_LOCK: LazyLock<tokio::sync::Mutex<Option<(std::time::Instant, bool)>>> =
         LazyLock::new(|| tokio::sync::Mutex::new(None));
     let mut last = AUTH_REFRESH_LOCK.lock().await;
-    if let Some(at) = *last {
-        if at.elapsed() < Duration::from_secs(300) {
-            return false;
-        }
+    if let Some(prev_ok) = cooldown_result(*last, Duration::from_secs(300)) {
+        return prev_ok;
     }
     let d = data(app);
     if !exe_in(&d).exists() || !config_in(&d).join("user.json").exists() {
         return false;
     }
-    *last = Some(std::time::Instant::now());
-    matches!(run(app, &["status"], 20).await, Ok(out) if out.ok)
+    let ok = matches!(run(app, &["status"], 20).await, Ok(out) if out.ok);
+    *last = Some((std::time::Instant::now(), ok));
+    ok
 }
 
 /// Sign in with the authorization code Epic's page showed. The tool is fetched first if needed.
@@ -1329,6 +1333,17 @@ fn uninstall_requires_matching_legendary_installation() {
     assert!(validate_install(installed, "other", &here).is_err());
     assert!(validate_install(installed, "title", here.parent().unwrap()).is_err());
     assert!(validate_install(installed, "dlc", &here).is_err());
+}
+
+#[test]
+fn auth_refresh_cooldown_shares_recent_result() {
+    let ttl = Duration::from_secs(300);
+    assert_eq!(cooldown_result(None, ttl), None);
+    let now = std::time::Instant::now();
+    assert_eq!(cooldown_result(Some((now, true)), ttl), Some(true));
+    assert_eq!(cooldown_result(Some((now, false)), ttl), Some(false));
+    let expired = now - Duration::from_secs(301);
+    assert_eq!(cooldown_result(Some((expired, true)), ttl), None);
 }
 
 #[test]

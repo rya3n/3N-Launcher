@@ -85,6 +85,11 @@ fn https_url(s: &str) -> String {
     }
 }
 
+fn https_icon_url(s: &str) -> Option<String> {
+    let u = https_url(s);
+    u.starts_with("https://").then_some(u)
+}
+
 fn crc32_ieee(bytes: &[u8]) -> u32 {
     let mut crc: u32 = 0xFFFF_FFFF;
     for &b in bytes {
@@ -358,16 +363,14 @@ fn parse_epic_defs(v: &Value) -> Vec<Value> {
 
 fn parse_epic_progress(v: &Value) -> Option<HashMap<String, (bool, i64)>> {
     let records = &v["data"]["PlayerAchievement"]["playerAchievementGameRecordsBySandbox"]["records"];
-    if records.is_null()
-        && v.get("errors")
-            .and_then(Value::as_array)
-            .is_some_and(|e| !e.is_empty())
-    {
+    let has_errors = v
+        .get("errors")
+        .and_then(Value::as_array)
+        .is_some_and(|e| !e.is_empty());
+    let records_arr = records.as_array()?;
+    if has_errors && records_arr.is_empty() {
         return None;
     }
-    let Some(records_arr) = records.as_array() else {
-        return None;
-    };
     let mut unlocked_map: HashMap<String, (bool, i64)> = HashMap::new();
     if let Some(first) = records_arr.first() {
         for item in first["playerAchievements"].as_array().into_iter().flatten() {
@@ -608,19 +611,17 @@ async fn read_epic_eos(app: &AppHandle, game: &Value, lang: &str) -> Option<Valu
                 unlocked_map = map;
                 known = true;
             }
-            Err(true) if !refreshed => {
-                if crate::legendary::refresh_auth(app).await {
-                    let d3 = launcher(app).dirs.data.clone();
-                    if let Some(c2) = tauri::async_runtime::spawn_blocking(move || read_legendary_creds(&d3))
-                        .await
-                        .ok()
-                        .flatten()
-                        .filter(|c2| safe_id(&c2.account_id))
-                    {
-                        if let Ok(Some(map)) = fetch_epic_progress(&c2.account_id, &sandbox, &c2.access_token).await {
-                            unlocked_map = map;
-                            known = true;
-                        }
+            Err(true) if !refreshed && crate::legendary::refresh_auth(app).await => {
+                let d3 = launcher(app).dirs.data.clone();
+                if let Some(c2) = tauri::async_runtime::spawn_blocking(move || read_legendary_creds(&d3))
+                    .await
+                    .ok()
+                    .flatten()
+                    .filter(|c2| safe_id(&c2.account_id))
+                {
+                    if let Ok(Some(map)) = fetch_epic_progress(&c2.account_id, &sandbox, &c2.access_token).await {
+                        unlocked_map = map;
+                        known = true;
                     }
                 }
             }
@@ -653,8 +654,8 @@ async fn read_epic_eos(app: &AppHandle, game: &Value, lang: &str) -> Option<Valu
             a["lockedDescription"].as_str().or_else(|| a["unlockedDescription"].as_str())
         }
         .unwrap_or("");
-        let icon = a["unlockedIconLink"].as_str().filter(|s| !s.is_empty()).map(https_url);
-        let icon_gray = a["lockedIconLink"].as_str().filter(|s| !s.is_empty()).map(https_url).or_else(|| icon.clone());
+        let icon = a["unlockedIconLink"].as_str().and_then(https_icon_url);
+        let icon_gray = a["lockedIconLink"].as_str().and_then(https_icon_url).or_else(|| icon.clone());
         let hidden = a["hidden"].as_bool().unwrap_or(false);
         let rarity = a["rarity"]["percent"].as_f64().filter(|v| v.is_finite());
         let grade = epic_grade_of(a, rarity);
@@ -1835,8 +1836,18 @@ ACH_OFF = {unlocked = false, time = 0}
         assert_eq!(defs.len(), 2);
         assert_eq!(epic_grade_of(&defs[0]["achievement"], Some(12.3)), Some("bronze"));
         assert_eq!(epic_grade_of(&defs[1]["achievement"], None), Some("gold"));
+        assert_eq!(epic_grade_of(&json!({ "tier": "Silver" }), Some(40.0)), Some("silver"));
+        assert_eq!(epic_grade_of(&json!({ "XP": 100 }), None), Some("gold"));
         assert_eq!(epic_grade_of(&json!({ "XP": 50 }), None), Some("silver"));
+        assert_eq!(epic_grade_of(&json!({ "XP": 10 }), None), Some("bronze"));
+        assert_eq!(epic_grade_of(&json!({ "XP": 100 }), Some(20.0)), None);
         assert_eq!(epic_grade_of(&json!({ "isPlatinum": true }), Some(1.0)), Some("platinum"));
+
+        assert_eq!(https_icon_url("https://cdn.epicgames.com/icon.png").as_deref(), Some("https://cdn.epicgames.com/icon.png"));
+        assert_eq!(https_icon_url("http://cdn.epicgames.com/icon.png").as_deref(), Some("https://cdn.epicgames.com/icon.png"));
+        assert_eq!(https_icon_url("javascript:alert(1)"), None);
+        assert_eq!(https_icon_url("file:///C:/Windows/win.ini"), None);
+        assert_eq!(https_icon_url(""), None);
 
         let prog_ok = json!({
             "data": {
@@ -1870,5 +1881,11 @@ ACH_OFF = {unlocked = false, time = 0}
             "errors": [{ "message": "Unauthorized" }]
         });
         assert!(parse_epic_progress(&prog_err).is_none());
+
+        let prog_err_empty = json!({
+            "data": { "PlayerAchievement": { "playerAchievementGameRecordsBySandbox": { "records": [] } } },
+            "errors": [{ "message": "Unauthorized" }]
+        });
+        assert!(parse_epic_progress(&prog_err_empty).is_none());
     }
 }

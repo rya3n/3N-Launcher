@@ -102,6 +102,9 @@ function ensureBgHost() {
   return bgHost;
 }
 
+const safeAvatar = (u) =>
+  typeof u === 'string' && /^https:\/\/(?:cdn\.discordapp\.com|media\.discordapp\.net)\//i.test(u) ? u : '';
+
 function getUa() {
   return navigator.userAgent.replace(/ (?:Electron|ps5[\w-]*)\/\S+/gi, '');
 }
@@ -243,11 +246,11 @@ async function readSnapshot(web) {
       // Detect current user from bottom-left panels area containing Mute/Deafen buttons.
       const muteBtn = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
-        return /\\b(mute|silenciar|mutar|desativar\\s+[áa]udio)\\b/i.test(l) && !/(deafen|ensurdecer|server|servidor|channel|canal)/i.test(l);
+        return /\\b(mute|unmute|silenciar|mutar|desativar\\s+[áa]udio|ativar\\s+microfone|reativar\\s+microfone)\\b/i.test(l) && !/(deafen|undeafen|ensurdecer|desensurdecer|server|servidor|channel|canal)/i.test(l);
       });
       const deafBtn = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
-        return /\\b(deafen|ensurdecer|desativar\\s+som)\\b/i.test(l) && !/(server|servidor)/i.test(l);
+        return /\\b(deafen|undeafen|ensurdecer|desensurdecer|desativar\\s+som)\\b/i.test(l) && !/(server|servidor)/i.test(l);
       });
       const disconnectBtn = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
@@ -407,12 +410,12 @@ async function clickControl(web, kind) {
     if (kind === 'mute') {
       target = btns.find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
-        return /\\b(mute|silenciar|mutar|desativar\\s+[áa]udio)\\b/i.test(l) && !/(deafen|ensurdecer|server|servidor|channel|canal)/i.test(l);
+        return /\\b(mute|unmute|silenciar|mutar|desativar\\s+[áa]udio|ativar\\s+microfone|reativar\\s+microfone)\\b/i.test(l) && !/(deafen|undeafen|ensurdecer|desensurdecer|server|servidor|channel|canal)/i.test(l);
       });
     } else if (kind === 'deaf') {
       target = btns.find((b) => {
         const l = (b.getAttribute('aria-label') || '').trim();
-        return /\\b(deafen|ensurdecer|desativar\\s+som)\\b/i.test(l) && !/(server|servidor)/i.test(l);
+        return /\\b(deafen|undeafen|ensurdecer|desensurdecer|desativar\\s+som)\\b/i.test(l) && !/(server|servidor)/i.test(l);
       });
     } else if (kind === 'leave') {
       target = btns.find((b) => {
@@ -520,25 +523,13 @@ export function signInDiscordWeb({ fresh = false } = {}) {
   if (activeOverlay) {
     activeOverlay.close();
   }
-  const wipe = fresh || pendingClearCookies;
+  const wipe = fresh || pendingClearCookies || !state.settings.discordWebConnected;
   pendingClearCookies = false;
   return new Promise((resolve) => {
     clearParkTimer();
     const w = ensureGuest({ startUrl: DISCORD_LOGIN, clearCookies: wipe });
     if (!wipe) {
       ensureUnparked(w).catch(() => {});
-      try {
-        const u = w.getURL();
-        if (u && !/\/login/i.test(u) && /\/channels\//i.test(u)) {
-          // Already signed in; just refresh and return.
-          readAndPublish(w).then((snap) => {
-            if (snap?.signedIn) {
-              setSetting('discordWebConnected', true).catch(() => {});
-              resolve(true);
-            }
-          });
-        }
-      } catch {}
     }
 
     const titleEl = h('span', { class: 'psb-title', text: t('Sign In to Discord') });
@@ -570,7 +561,7 @@ export function signInDiscordWeb({ fresh = false } = {}) {
     let finished = false;
     let checking = false;
 
-    const timer = setInterval(async () => {
+    const checkSignedIn = async () => {
       if (finished || checking || guest !== w || !w._ready) return;
       checking = true;
       try {
@@ -591,7 +582,9 @@ export function signInDiscordWeb({ fresh = false } = {}) {
       } catch {} finally {
         checking = false;
       }
-    }, 750);
+    };
+
+    const timer = setInterval(checkSignedIn, 750);
 
     const ctl = mountOverlay(
       root,
@@ -627,7 +620,10 @@ export function signInDiscordWeb({ fresh = false } = {}) {
     );
 
     activeOverlay = { ctl, root, body, web: w, head, pointer, chatOnly: false, syncHeader: () => {}, close: () => finish(false) };
-    if (w._ready) body.classList.remove('loading');
+    if (w._ready) {
+      body.classList.remove('loading');
+      checkSignedIn();
+    }
     sfx.open();
     requestAnimationFrame(() => requestAnimationFrame(() => !finished && pointer.show()));
 
@@ -706,7 +702,7 @@ export async function openDiscordChat(target = {}) {
     if (target.fullMode) {
       avEl.innerHTML = `<span class="dcw-badge">${icon('discord')}</span>`;
     } else {
-      const avUrl = target.avatar || '';
+      const avUrl = safeAvatar(target.avatar);
       const dot = target.status && target.status !== 'offline' ? `<i class="gb-status ${escapeHtml(target.status)}"></i>` : '';
       avEl.innerHTML = `${avUrl ? `<img src="${escapeHtml(avUrl)}" alt="">` : `<span class="dcw-init">${escapeHtml(title.charAt(0).toUpperCase())}</span>`}${dot}`;
     }

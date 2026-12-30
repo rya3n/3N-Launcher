@@ -426,12 +426,9 @@ unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICor
             if let Some(args) = args {
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
                 let _ = args.PermissionKind(&mut kind);
-                let state = if discord_web
-                    && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
-                        || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ)
-                {
-                    COREWEBVIEW2_PERMISSION_STATE_ALLOW
-                } else if allow_clipboard && kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ {
+                let allow_mic = discord_web && kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE;
+                let allow_clip = (discord_web || allow_clipboard) && kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ;
+                let state = if allow_mic || allow_clip {
                     COREWEBVIEW2_PERMISSION_STATE_ALLOW
                 } else {
                     COREWEBVIEW2_PERMISSION_STATE_DENY

@@ -490,7 +490,7 @@ pub fn set_sleep(app: &AppHandle, on: bool) {
     let (browser, helpers) = winapi::webview_processes(std::process::id());
     let sys = l.system.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = sys.request("procQos", json!({ "pids": helpers, "eco": on && !voice_active, "lower": on && !voice_active, "trim": on && trim }), 8000).await;
+        let _ = sys.request("procQos", json!({ "pids": helpers, "eco": on && !voice_active, "lower": on && !voice_active, "trim": on && trim && !voice_active }), 8000).await;
         if on && trim {
             let mut own = vec![std::process::id()];
             own.extend(browser);
