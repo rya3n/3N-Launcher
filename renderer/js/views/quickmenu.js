@@ -17,6 +17,7 @@ import { openChat } from '../ui/chat.js';
 import { launchGame, PAD_EMULATION as EMULATION, emulationName, controllerModeLabel, padEmulationLabel, pickControllerMode, pickPadEmulation } from '../ui/gameactions.js';
 import { tileArt, youtubeMark } from '../ui/tiles.js';
 import { youtubeOpen, youtubeVisible, openYouTube, closeYouTube, prepareYouTubeForOverlay, getYouTubeVolume, setYouTubeVolume } from '../ui/tv.js';
+import { discordVisible, openDiscordChat, closeDiscordApp, prepareDiscordForOverlay } from '../ui/discordweb.js';
 import { openBrowser } from '../ui/browser.js';
 import { CLOUD_APPS, cloudHeroUrl, continueCloudApp } from '../ui/cloudapps.js';
 import { cachedAchievements, achievementsFor, summarizeTrophies, gradeIconHtml, GRADES, openAchievements } from '../ui/achievements.js';
@@ -111,7 +112,7 @@ export async function pickInputDevice(anchor) {
 }
 
 // Always shown; everything else can be hidden with "Customize".
-const FIXED = new Set(['home', 'youtube', 'game', 'cloud', 'notifications', 'settings', 'power']);
+const FIXED = new Set(['home', 'youtube', 'discord', 'game', 'cloud', 'notifications', 'settings', 'power']);
 
 // The bar's and the panels' icons are solid, as on the PS5 (icons.js qm*).
 const SOLID = {
@@ -266,10 +267,14 @@ export class QuickMenu {
     on('bluetooth', () => this.ctl && this.panelIs('bluetooth') && this.rebuildPanel());
     on('discord', () => {
       if (!this.ctl) return;
-      if (this.baseTab('party')) this.refreshParty();
+      if (this.panelIs('discord')) {
+        if (!discordVisible() && !webInCall()) this.closePanel();
+        else this.rebuildPanel();
+      } else if (this.baseTab('party')) this.refreshParty();
       else if (this.baseTab('messages')) this.rebuildPanel();
       else if (this.baseTab('discord')) this.refreshDiscordTab();
       else if (!this.panel && this.cardSignature() !== this.cardSig) this.renderCards(false);
+      if (!this.panel && !this.customizing) this.refreshBar();
       if (this.panelIs('party')) this.renderRail();
       this.updatePartyIcon();
     });
@@ -357,6 +362,29 @@ export class QuickMenu {
             } },
           ],
         }),
+      } : null,
+      (!this.overlay && (discordVisible() || webInCall())) ? {
+        id: 'discord', icon: 'discord', label: 'Discord',
+        panel: () => {
+          const call = webInCall() ? discordWeb.state.call : null;
+          return {
+            title: 'Discord',
+            rows: [
+              { icon: 'play', label: 'Resume', run: () => {
+                const alreadyOpen = discordVisible();
+                this.close();
+                if (!alreadyOpen) openDiscordChat();
+              } },
+              call ? { icon: call.muted ? 'mic' : 'micOff', label: call.muted ? 'Unmute' : 'Mute', run: () => discordWebCmd('mute') } : null,
+              call ? { icon: call.deafened ? 'headphones' : 'headphonesOff', label: call.deafened ? 'Undeafen' : 'Deafen', run: () => discordWebCmd('deaf') } : null,
+              call ? { icon: 'phoneOff', label: 'Leave Call', danger: true, run: () => discordWebCmd('leave') } : null,
+              { icon: 'close', label: 'Close App', danger: true, run: () => {
+                this.close();
+                closeDiscordApp();
+              } },
+            ].filter(Boolean),
+          };
+        },
       } : null,
       { id: 'switcher', icon: 'switcher', label: 'Switcher', panel: () => this.switcherPanel() },
       g ? { id: 'game', game: g, label: g.name, panel: () => this.gamePanel(g) } : null,
@@ -831,9 +859,10 @@ export class QuickMenu {
   /** quiet: no sound (prewarm). */
   open({ quiet = false, openPanel = null } = {}) {
     if (this.ctl || this.opening) return;
-    if (!quiet && !this.overlay && youtubeVisible()) {
+    if (!quiet && !this.overlay && (youtubeVisible() || discordVisible())) {
       this.opening = true;
-      prepareYouTubeForOverlay().finally(() => {
+      const prep = youtubeVisible() ? prepareYouTubeForOverlay() : prepareDiscordForOverlay();
+      prep.finally(() => {
         const go = this.opening;
         this.opening = false;
         if (go && !this.ctl) {

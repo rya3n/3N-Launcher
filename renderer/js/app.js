@@ -34,7 +34,7 @@ import { startHitchLog } from './perflog.js';
 import { watchDebug } from './state.js';
 import { probe } from './probe.js';
 import { loadDiscord } from './discord.js';
-import { initDiscordWeb, openDiscordChat, signInDiscordWeb } from './ui/discordweb.js';
+import { initDiscordWeb, openDiscordChat, closeDiscordOverlay, signInDiscordWeb } from './ui/discordweb.js';
 import { loadFriends } from './steamfriends.js';
 import { initDualsense } from './dualsense.js';
 import { setLanguage, t, language } from './i18n.js';
@@ -57,6 +57,7 @@ export const router = {
   },
   open(name, params = {}) {
     parkYouTube();
+    closeDiscordOverlay();
     if (name === 'trophies') {
       const g = params && params.id ? findGame(params.id) : null;
       if (g) openAchievements(g);
@@ -82,6 +83,7 @@ export const router = {
   },
   home(params = {}) {
     parkYouTube();
+    closeDiscordOverlay();
     if (this.current && this.current.name === 'home') {
       this.current.show(params, 'same');
       return;
@@ -92,6 +94,7 @@ export const router = {
   },
   openSearch() {
     parkYouTube();
+    closeDiscordOverlay();
     openSearch(router);
   },
 };
