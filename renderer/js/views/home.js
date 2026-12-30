@@ -534,6 +534,11 @@ export class HomeView {
       heroBg.set(cloudHeroUrl(it.type), { dir });
       return;
     }
+    // Discord console app: thematic PS5 studio hero backdrop.
+    if (it && it.type === 'discord') {
+      heroBg.set('media/discord-hero.jpg', { dir });
+      return;
+    }
     const url = it && it.type === 'game' ? artUrl(it.game, 'hero') : null;
     heroBg.set(url, { dir });
   }

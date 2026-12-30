@@ -2496,7 +2496,7 @@ html.font-sst .hub-title.big {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: radial-gradient(ellipse at 84% 30%, rgba(88, 101, 242, 0.28), transparent 62%);
+  background: radial-gradient(ellipse at 84% 30%, rgba(88, 101, 242, 0.14), transparent 62%);
   opacity: 0;
   transition: opacity calc(.45s * var(--spd)) var(--ease);
 }
