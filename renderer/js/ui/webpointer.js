@@ -172,9 +172,12 @@ export class WebPointer {
         const text = el.isContentEditable || el.tagName === 'TEXTAREA' ||
           (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color', 'hidden'].includes(type));
         if (!text || el.disabled || el.readOnly) return null;
+        window.__ps5Field = el;
         const r = el.getBoundingClientRect();
         const label = (el.getAttribute('aria-label') || el.placeholder || (el.labels && el.labels[0] && el.labels[0].textContent) || '').trim();
-        return { password: type === 'password', value: el.isContentEditable ? el.textContent : el.value, label: label.slice(0, 60), rect: [r.left, r.top, r.width, r.height] };
+        const rawValue = el.isContentEditable ? (el.textContent || '').replace(/[\\u200B-\\u200D\\uFEFF]/g, '') : (el.value || '');
+        const sendOnDone = !!(el.isContentEditable && el.getAttribute('role') === 'textbox');
+        return { password: type === 'password', value: rawValue, label: label.slice(0, 60), rect: [r.left, r.top, r.width, r.height], sendOnDone, isEditable: !!el.isContentEditable };
       })()`);
     } catch {}
     if (!field || this.dead) return false;
@@ -190,19 +193,53 @@ export class WebPointer {
     const anchor = { left, top, width: fw * zoom, height: fh * zoom, right: left + fw * zoom, bottom: top + fh * zoom };
     this.typing = true;
     try {
+      // Hand Win32 focus back to the main launcher window & freeze a snapshot so
+      // the OSK receives controller input smoothly without freezing.
+      try { await web.blur(); } catch {}
+      if (web.freezeForOverlay) {
+        await Promise.race([
+          web.freezeForOverlay().catch(() => {}),
+          new Promise((r) => setTimeout(r, 200)),
+        ]);
+      }
+      window.focus();
+      await sleep(40);
+      if (this.dead || !web.isConnected) return true;
+
       const { textDialog } = await import('./dialogs.js');
-      const v = await textDialog({ title: field.label || t('Text'), value: field.password ? '' : field.value || '', secret: field.password, anchor });
+      const v = await textDialog({
+        title: field.label || t('Text'),
+        value: field.password ? '' : field.value || '',
+        secret: field.password,
+        okLabel: field.sendOnDone ? 'Send' : 'Done',
+        anchor,
+      });
       if (v === null || this.dead || !web.isConnected) return true;
-      // Replace what the field holds, as typing would (the page sees the keystrokes' input events).
+      // Wait for the OSK close fade so bridge.js unhides the live WebView2 before inserting text.
+      await sleep(230);
+      if (this.dead || !web.isConnected) return true;
+      try { await web.focus(); } catch {}
+      await sleep(40);
       await web.executeJavaScript(`(() => {
-        const el = document.activeElement;
-        if (!el) return;
-        if (el.select) el.select();
-        else { const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+        const el = window.__ps5Field && window.__ps5Field.isConnected ? window.__ps5Field : document.activeElement;
+        if (!el || el === document.body) return;
+        try { el.focus(); } catch {}
+        if (el.select) {
+          el.select();
+        } else if (el.isContentEditable) {
+          const clean = (el.textContent || '').replace(/[\\u200B-\\u200D\\uFEFF]/g, '');
+          if (clean.length) {
+            try { document.execCommand('selectAll', false, null); } catch {}
+          }
+        }
       })()`);
-      web.focus();
       if (v) await web.insertText(v);
       else await web.executeJavaScript(`document.execCommand('delete')`);
+      if (field.sendOnDone && v) {
+        await sleep(50);
+        this.send({ type: 'keyDown', key: 'Enter' });
+        this.send({ type: 'keyUp', key: 'Enter' });
+      }
     } catch {
     } finally {
       this.typing = false;

@@ -668,6 +668,7 @@ export function textDialog({ title, value = '', placeholder = '', secret = false
     );
     placeKeyboard(win, from);
     sfx.kbOpen();
+    window.focus();
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
     function cancel() {

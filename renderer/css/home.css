@@ -771,6 +771,27 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
   overflow: hidden;
 }
 
+.req-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  font-size: 1.85rem;
+  line-height: 1.4;
+  color: var(--text-2);
+  overflow: hidden;
+}
+
+.req-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.req-line strong {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
 .shots {
   display: grid;
   grid-template-columns: 1fr 1fr;

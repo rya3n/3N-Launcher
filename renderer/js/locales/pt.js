@@ -2183,4 +2183,8 @@ export default {
   "Do Not Disturb": "Não perturbe",
   "Deafened": "Ensurdecido",
   "Muted": "Mutado",
+  "Send": "Enviar",
+  "Minimum": "Mínimos",
+  "Recommended": "Recomendados",
+  "View full requirements": "Ver requisitos completos",
 };

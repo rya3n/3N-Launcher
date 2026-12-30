@@ -527,11 +527,11 @@
     el.insertText = (text) => webCall('insertText', { id, text });
     el.focus = () => {
       HTMLElement.prototype.focus.call(el);
-      webCall('focus', { id, on: true });
+      return webCall('focus', { id, on: true });
     };
     el.blur = () => {
       HTMLElement.prototype.blur.call(el);
-      webCall('focus', { id, on: false });
+      return webCall('focus', { id, on: false });
     };
     el.freezeForOverlay = () => {
       if (!el._made || el._dead || el._parked || !el._shown) return Promise.resolve();
@@ -676,7 +676,11 @@
         continue;
       }
       if (!el._made) continue;
-      if (!live && el._shown && visible) await showSnapshot(el);
+      if (!live && el._shown && visible) {
+        if (document.activeElement === el) HTMLElement.prototype.blur.call(el);
+        webCall('focus', { id: el._id, on: false }).catch(() => {});
+        await showSnapshot(el);
+      }
       if (el._dead || el._parked) continue;
       const sig = `${rect}|${radius}|${live}`;
       if (sig !== el._sig) {

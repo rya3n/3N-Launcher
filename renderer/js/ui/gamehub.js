@@ -23,6 +23,106 @@ import { ExploreHub } from './explore.js';
 import { hasAchievements, cachedAchievements, achievementsFor, trophyBoxHtml, trophyCardHtml, openAchievements } from './achievements.js';
 import { CLOUD_APPS, cloudLogoEl, launchCloudApp, continueCloudApp, cloudAppOptions } from './cloudapps.js';
 
+const STEAM_LANG = { de: 'german', fr: 'french', es: 'spanish', pt: 'brazilian', ru: 'russian', vi: 'vietnamese', zh: 'schinese' };
+const storeLang = () => STEAM_LANG[language()] || 'english';
+const reqCache = new Map();
+const reqInFlight = new Map();
+const normReqTitle = (s) => String(s || '').toLowerCase().replace(/[™®©]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+function reqCacheKey(g) {
+  return `${language() || 'en'}|${g.source || ''}|${g.steamAppId || ''}|${g.epicSlug || ''}|${g.store3nSlug || ''}|${g.storeId || ''}|${g.id || ''}`;
+}
+
+function canLoadRequirements(g) {
+  return !!(g && (g.steamAppId || g.source === 'epic' || g.source === 'store3n'));
+}
+
+function peekRequirements(g) {
+  return reqCache.get(reqCacheKey(g));
+}
+
+function pickReq(d) {
+  if (!d || (!d.minimum && !d.recommended)) return null;
+  const minimum = String(d.minimum || '').trim();
+  const recommended = String(d.recommended || '').trim();
+  return minimum || recommended ? { minimum, recommended } : null;
+}
+
+async function fetchRequirements(g) {
+  const key = reqCacheKey(g);
+  if (reqCache.has(key)) return reqCache.get(key);
+  if (reqInFlight.has(key)) return reqInFlight.get(key);
+  const job = (async () => {
+    const lang = storeLang();
+    let res = null;
+    if (g.source === 'store3n') {
+      const slug = g.store3nSlug || String(g.id || '').replace(/^store3n-/, '');
+      res = pickReq(await api.store3nProduct(slug, g.storeId || '', lang).catch(() => null));
+    } else if (g.source === 'epic') {
+      if (g.epicSlug || g.storeId) {
+        res = pickReq(await api.epicstoreProduct(g.epicSlug || '', g.storeId || '', lang).catch(() => null));
+      }
+      if (!res && g.steamAppId) {
+        res = pickReq(await api.storeApp(String(g.steamAppId), lang).catch(() => null));
+      }
+      if (!res && g.name) {
+        const want = normReqTitle(g.name);
+        const er = await api.epicstoreSearch(g.name, lang).catch(() => null);
+        const match = (er && er.items || []).find((x) => normReqTitle(x.name) === want);
+        if (match) {
+          res = pickReq(await api.epicstoreProduct(match.slug || '', match.appid || '', lang).catch(() => null));
+        }
+      }
+      if (!res && g.name) {
+        const want = normReqTitle(g.name);
+        const sr = await api.searchSteam(g.name).catch(() => null);
+        const match = (Array.isArray(sr) ? sr : []).find((x) => normReqTitle(x.name) === want);
+        if (match && match.appid) {
+          res = pickReq(await api.storeApp(String(match.appid), lang).catch(() => null));
+        }
+      }
+    } else if (g.steamAppId) {
+      res = pickReq(await api.storeApp(String(g.steamAppId), lang).catch(() => null));
+    }
+    reqCache.set(key, res);
+    return res;
+  })().finally(() => {
+    reqInFlight.delete(key);
+  });
+  reqInFlight.set(key, job);
+  return job;
+}
+
+function formatReqLine(line) {
+  const idx = line.indexOf(':');
+  if (idx > 0 && idx < 28) {
+    return `<strong>${escapeHtml(line.slice(0, idx + 1))}</strong> ${escapeHtml(line.slice(idx + 1).trim())}`;
+  }
+  return escapeHtml(line);
+}
+
+function reqHtml(s) {
+  return String(s || '')
+    .split('\n')
+    .map((raw) => {
+      const line = raw.trim();
+      if (!line) return '';
+      if (line.startsWith('# ')) return `<h3>${escapeHtml(t(line.slice(2).trim()))}</h3>`;
+      return `<p>${formatReqLine(line)}</p>`;
+    })
+    .join('');
+}
+
+function reqPreviewHtml(req) {
+  const source = req.minimum || req.recommended || '';
+  const lines = source
+    .split('\n')
+    .map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('# '))
+    .slice(0, 5);
+  return lines.map((l) => `<div class="req-line">${formatReqLine(l)}</div>`).join('');
+}
+
 /*
  * Game logos are decoded before they go on screen. A picture the page shows
  * for the first time is otherwise decoded while the frame that shows it waits
@@ -209,6 +309,8 @@ export class HubPanel {
 
   /** item: { type: 'game'|'library'|'explore'|'add', game? } */
   setItem(item, { animate = true } = {}) {
+    clearTimeout(this.reqTimer);
+    this.reqTimer = 0;
     const sameItem = !!(this.item && item && this.item.key && this.item.key === item.key);
     this.item = item;
     const keepAction = this.actions.index;
@@ -336,6 +438,9 @@ export class HubPanel {
         run: () => screenshotViewer(shots, 0),
       });
     }
+    const cachedReq = canLoadRequirements(g) ? peekRequirements(g) : null;
+    if (cachedReq) this.cardDefs.push(this.requirementsCard(cachedReq));
+    else if (canLoadRequirements(g) && cachedReq === undefined) this.loadRequirements(g);
     this.cardDefs.push({
       cls: 'card-details',
       html: `
@@ -354,6 +459,44 @@ export class HubPanel {
 
   trophyCard(g, d) {
     return { cls: 'card-trophies', html: trophyCardHtml(d, g), run: () => openAchievements(findGame(g.id) || g) };
+  }
+
+  requirementsCard(req) {
+    return {
+      cls: 'card-req',
+      html: `
+        <div class="card-head">${icon('display')}<span>${t('System Requirements')}</span></div>
+        <div class="req-preview">${reqPreviewHtml(req)}</div>
+        <div class="card-foot">${icon('info')}<span>${t('View full requirements')}</span></div>`,
+      run: () => infoDialog({
+        title: 'System Requirements',
+        html: `<div class="sa-about">${reqHtml([req.minimum, req.recommended].filter(Boolean).join('\n\n'))}</div>`,
+      }),
+    };
+  }
+
+  loadRequirements(g) {
+    clearTimeout(this.reqTimer);
+    this.reqTimer = setTimeout(() => {
+      this.reqTimer = 0;
+      fetchRequirements(g).then((req) => {
+        if (!req) return;
+        const cur = this.item && this.item.type === 'game' ? this.item.game : null;
+        if (!cur || cur.id !== g.id) return;
+        if (this.cardDefs.some((c) => c.cls === 'card-req')) return;
+        const detIdx = this.cardDefs.findIndex((c) => c.cls === 'card-details');
+        const insertAt = detIdx >= 0 ? detIdx : this.cardDefs.length;
+        const focused = !!(this.cardNav.current && this.cardNav.current.classList.contains('focused'));
+        const idx = this.cardNav.index;
+        this.cardDefs.splice(insertAt, 0, this.requirementsCard(req));
+        this.cardsTrack.innerHTML = '';
+        this.renderCards(true);
+        if (focused) {
+          const next = Math.max(0, Math.min(this.cardDefs.length - 1, idx >= insertAt ? idx + 1 : idx));
+          this.cardNav.set(next, { silent: true });
+        }
+      }).catch(() => {});
+    }, 180);
   }
 
   /**
