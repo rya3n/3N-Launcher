@@ -101,7 +101,7 @@ export class HomeView {
     on('running', () => this.refresh());
     on('cloud-running', () => this.refresh());
     on('discord', () => {
-      if (this.active && this.tab === 'media') {
+      if (this.active && this.tab === 'game') {
         this.refresh();
         if (this.items[this.sel]?.type === 'discord') {
           this.hub.setItem(this.items[this.sel], { animate: false });
@@ -267,12 +267,12 @@ export class HomeView {
         items.push({ type: 'xcloud', key: 'xcloud' });
         items.push({ type: 'geforcenow', key: 'geforcenow' });
       }
+      items.push({ type: 'discord', key: 'discord' });
       if (!state.games.length) items.push({ type: 'add', key: 'add' });
       for (const g of list) items.push({ type: 'game', key: `g:${g.id}`, game: g });
     } else {
       const list = homeGames('media');
       items.push({ type: 'youtube', key: 'youtube' });
-      items.push({ type: 'discord', key: 'discord' });
       if (sys.media && sys.media.active) items.push({ type: 'nowplaying', key: 'nowplaying' });
       for (const g of list) items.push({ type: 'game', key: `g:${g.id}`, game: g });
     }

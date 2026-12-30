@@ -1005,7 +1005,8 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .tile-epicstore .tile-inner,
 .tile-store3n .tile-inner,
 .tile-xcloud .tile-inner,
-.tile-geforcenow .tile-inner {
+.tile-geforcenow .tile-inner,
+.tile-discord .tile-inner {
   background: rgba(8, 9, 12, 0.62);
 }
 
@@ -1015,7 +1016,8 @@ html.font-sst .tb-tab:not(.active) .tb-tab-name:not(.sel) {
 .epicstore-art,
 .store3n-art,
 .xcloud-art,
-.geforcenow-art {
+.geforcenow-art,
+.discord-art {
   background: transparent;
   color: #dedddc;
 }
@@ -2483,9 +2485,9 @@ html.font-sst .hub-title.big {
   transition: opacity calc(.45s * var(--spd)) var(--ease);
 }
 .home-view.youtube-selected::before { opacity: 1; }
-.tile-art.discord-art { background: linear-gradient(145deg, #5865f2, #3b44c9); }
-.dc-mark { display: block; width: 58%; }
-.dc-mark svg, .tile-art.special .dc-mark svg { display: block; width: 100%; height: auto; fill: #fff; stroke: none; }
+.tile-art.discord-art { background: transparent; color: #dedddc; }
+.dc-mark { display: block; width: 54.5%; }
+.dc-mark svg, .tile-art.special .dc-mark svg { display: block; width: 100%; height: auto; fill: currentColor; stroke: none; }
 .dc-wordmark { display: flex; align-items: center; gap: 2rem; font-size: 9.2rem; font-weight: 700; letter-spacing: -0.25rem; }
 .dc-wordmark .dc-mark { width: 9.8rem; }
 .dc-hub-live { color: #4fe297; }

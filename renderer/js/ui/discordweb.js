@@ -451,7 +451,7 @@ export function signInDiscordWeb({ fresh = false } = {}) {
           pushNotification({
             template: 'A',
             title: 'Discord connected',
-            body: snap.user ? t('Signed in as {name}', { name: snap.user.name }) : t('Open Discord anytime from Media or Social.'),
+            body: snap.user ? t('Signed in as {name}', { name: snap.user.name }) : t('Open Discord anytime from Home or Social.'),
             icon: 'party',
             image: snap.user?.avatar || null,
           });
