@@ -268,78 +268,188 @@ async function injectPs5Skin(web, chatOnly) {
       if (st.textContent !== css) st.textContent = css;
       document.documentElement.classList.toggle('ps5-dc-chat-only', ${flag});
 
+      if (!window.__ps5ModifiedEls) {
+        window.__ps5ModifiedEls = new Set();
+      }
+
       if (!window.__ps5SyncDiscordLayout) {
+        const saveStyle = (el) => {
+          if (!el || !el.style) return;
+          if (!window.__ps5ModifiedEls.has(el)) {
+            el.__ps5OrigStyle = el.getAttribute('style');
+            window.__ps5ModifiedEls.add(el);
+          }
+        };
+
+        const restoreAll = () => {
+          for (const el of window.__ps5ModifiedEls) {
+            if (!el) continue;
+            if (el.__ps5OrigStyle === null || el.__ps5OrigStyle === undefined) {
+              el.removeAttribute('style');
+            } else {
+              el.setAttribute('style', el.__ps5OrigStyle);
+            }
+          }
+          window.__ps5ModifiedEls.clear();
+          document.documentElement.style.removeProperty('--custom-app-top-bar-height');
+        };
+
+        const hideEl = (el) => {
+          if (!el || el === document.body || el === document.documentElement) return;
+          saveStyle(el);
+          el.style.setProperty('position', 'fixed', 'important');
+          el.style.setProperty('left', '-10000px', 'important');
+          el.style.setProperty('top', '0', 'important');
+          el.style.setProperty('width', '0', 'important');
+          el.style.setProperty('height', '0', 'important');
+          el.style.setProperty('min-width', '0', 'important');
+          el.style.setProperty('max-width', '0', 'important');
+          el.style.setProperty('overflow', 'hidden', 'important');
+          el.style.setProperty('opacity', '0', 'important');
+          el.style.setProperty('pointer-events', 'none', 'important');
+          el.style.setProperty('margin', '0', 'important');
+          el.style.setProperty('padding', '0', 'important');
+          el.style.setProperty('border', '0', 'important');
+        };
+
+        const expandEl = (el, isParent) => {
+          if (!el || el === document.body || el === document.documentElement) return;
+          saveStyle(el);
+          el.style.setProperty('width', '100%', 'important');
+          el.style.setProperty('max-width', '100%', 'important');
+          el.style.setProperty('min-width', '0', 'important');
+          el.style.setProperty('height', '100%', 'important');
+          el.style.setProperty('left', '0', 'important');
+          el.style.setProperty('inset-inline-start', '0', 'important');
+          el.style.setProperty('top', '0', 'important');
+          el.style.setProperty('margin', '0', 'important');
+          el.style.setProperty('padding', '0', 'important');
+          el.style.setProperty('border-radius', '0', 'important');
+          el.style.setProperty('border-left', '0', 'important');
+          el.style.setProperty('border-top', '0', 'important');
+          el.style.setProperty('flex', '1 1 100%', 'important');
+          if (isParent) {
+            el.style.setProperty('display', 'flex', 'important');
+            el.style.setProperty('grid-template-columns', '1fr', 'important');
+            el.style.setProperty('grid-template-rows', '1fr', 'important');
+            el.style.setProperty('gap', '0', 'important');
+          }
+        };
+
         window.__ps5SyncDiscordLayout = () => {
-          document.querySelectorAll('[data-ps5-hide],[data-ps5-chat-parent],[data-ps5-chat-outer],[data-ps5-chat-pane]').forEach((el) => {
-            el.removeAttribute('data-ps5-hide');
-            el.removeAttribute('data-ps5-chat-parent');
-            el.removeAttribute('data-ps5-chat-outer');
-            el.removeAttribute('data-ps5-chat-pane');
-          });
+          restoreAll();
           if (!document.documentElement.classList.contains('ps5-dc-chat-only')) return;
 
-          // Locate the active conversation pane.
-          const mainEl = document.querySelector('main[class*="chatContent"], [class*="chat_"] main, main');
-          if (mainEl) {
-            let pane = mainEl;
-            let parent = pane.parentElement;
-            let rowParent = null;
-            for (let i = 0; i < 8 && parent && parent !== document.body; i++) {
-              const sibs = Array.from(parent.children).filter((c) => c !== pane && c.tagName !== 'SCRIPT' && c.tagName !== 'STYLE');
-              const hasSideNav = sibs.some((c) =>
-                c.querySelector && (c.querySelector('a[href="/channels/@me"]') || c.querySelector('nav[aria-label]') || /guilds_|sidebar_/i.test(c.className || ''))
-              );
-              if (hasSideNav) {
-                pane.setAttribute('data-ps5-chat-pane', '1');
-                parent.setAttribute('data-ps5-chat-parent', '1');
-                for (const s of sibs) s.setAttribute('data-ps5-hide', '1');
-                rowParent = parent;
+          document.documentElement.style.setProperty('--custom-app-top-bar-height', '0px', 'important');
+
+          // 1. Anchor inside the active conversation pane.
+          const chatAnchor = document.querySelector('ol[data-list-id="chat-messages"], [data-slate-editor="true"], div[role="textbox"], main');
+          if (!chatAnchor) return;
+
+          // 2. Anchor inside the DM / sidebar list.
+          const sideAnchor = document.querySelector('a[href="/channels/@me"], a[href^="/channels/@me/"]');
+
+          let chatPane = chatAnchor;
+          let startNode = chatAnchor;
+          let chatRect = null;
+
+          if (sideAnchor && !chatAnchor.contains(sideAnchor) && !sideAnchor.contains(chatAnchor)) {
+            const sideAnc = new Set();
+            let s = sideAnchor;
+            while (s && s !== document.documentElement) {
+              sideAnc.add(s);
+              s = s.parentElement;
+            }
+            // Lowest Common Ancestor of chatAnchor and sideAnchor.
+            let node = chatAnchor;
+            let lca = null;
+            while (node && node.parentElement && node.parentElement !== document.documentElement) {
+              if (sideAnc.has(node.parentElement)) {
+                lca = node.parentElement;
+                chatPane = node;
                 break;
               }
-              pane = parent;
-              parent = pane.parentElement;
+              node = node.parentElement;
             }
-            // Hide any outer top bar ("Mensagens diretas", inbox, help) sitting above the main row.
-            if (rowParent) {
-              let row = rowParent;
-              let outer = row.parentElement;
-              for (let i = 0; i < 5 && outer && outer !== document.body; i++) {
-                const prevs = [];
-                let cur = row.previousElementSibling;
-                while (cur) {
-                  if (cur.tagName !== 'SCRIPT' && cur.tagName !== 'STYLE') prevs.push(cur);
-                  cur = cur.previousElementSibling;
-                }
-                if (prevs.length && prevs.some((p) => {
-                  const r = p.getBoundingClientRect ? p.getBoundingClientRect() : null;
-                  return r && r.height > 12 && r.height < 80;
-                })) {
-                  for (const p of prevs) p.setAttribute('data-ps5-hide', '1');
-                  outer.setAttribute('data-ps5-chat-outer', '1');
-                  row.setAttribute('data-ps5-chat-pane', '1');
-                }
-                row = outer;
-                outer = row.parentElement;
+            if (lca && chatPane) {
+              // Capture real geometry BEFORE hiding siblings.
+              chatRect = chatPane.getBoundingClientRect();
+              for (const sib of Array.from(lca.children)) {
+                if (sib === chatPane || sib.tagName === 'SCRIPT' || sib.tagName === 'STYLE') continue;
+                hideEl(sib);
               }
+              expandEl(lca, true);
+              expandEl(chatPane, false);
+              startNode = lca;
             }
           }
 
-          // Always tuck away the floating bottom-left user panel in chat-only mode.
-          document.querySelectorAll('[class*="panels_"]').forEach((p) => p.setAttribute('data-ps5-hide', '1'));
+          if (!chatRect) {
+            chatRect = chatPane.getBoundingClientRect();
+          }
+
+          // 3. Walk up from LCA (or chatAnchor) to document.body to remove outer server rails & top bar.
+          let cur = startNode;
+          for (let depth = 0; depth < 10 && cur && cur.parentElement && cur.parentElement !== document.body && cur.parentElement !== document.documentElement; depth++) {
+            const parent = cur.parentElement;
+            let hidAny = false;
+            for (const sib of Array.from(parent.children)) {
+              if (sib === cur || sib.tagName === 'SCRIPT' || sib.tagName === 'STYLE') continue;
+              if (sib.contains && sib.contains(chatPane)) continue;
+              const r = sib.getBoundingClientRect();
+              if (r.width <= 0 || r.height <= 0) continue;
+              const isLeftRail = r.right <= chatRect.left + 14 && r.width < 420;
+              const isTopBar = r.bottom <= chatRect.top + 14 && r.height <= 88;
+              if (isLeftRail || isTopBar) {
+                hideEl(sib);
+                hidAny = true;
+              }
+            }
+            if (hidAny) {
+              expandEl(parent, true);
+              expandEl(cur, false);
+            }
+            cur = parent;
+          }
+
+          // 4. Hide the floating bottom-left user card ("rya3n Disponível") while keeping Mute/Deafen/Disconnect mounted.
+          const muteBtn = Array.from(document.querySelectorAll('button[aria-label]')).find((b) => {
+            const l = (b.getAttribute('aria-label') || '').trim();
+            return /\\b(mute|unmute|silenciar|mutar|desativar\\s+[áa]udio|ativar\\s+microfone|reativar\\s+microfone)\\b/i.test(l) && !/(deafen|undeafen|ensurdecer|desensurdecer|server|servidor|channel|canal)/i.test(l);
+          });
+          if (muteBtn) {
+            let card = null;
+            let p = muteBtn;
+            for (let i = 0; i < 8 && p && p !== document.body; i++) {
+              if (p.contains && p.contains(chatAnchor)) break;
+              const r = p.getBoundingClientRect();
+              if (r.width > 0 && r.width < 440 && r.height > 0 && r.height < 160) {
+                card = p;
+              } else if (card) {
+                break;
+              }
+              p = p.parentElement;
+            }
+            if (card) hideEl(card);
+          }
+          document.querySelectorAll('[class*="panels_"]').forEach((p) => {
+            if (!p.contains(chatAnchor)) hideEl(p);
+          });
         };
       }
+
       window.__ps5SyncDiscordLayout();
 
-      if (!window.__ps5DiscordObs && document.body) {
+      if (!window.__ps5DiscordObs) {
         let t = 0;
         const obs = new MutationObserver(() => {
           if (!document.documentElement.classList.contains('ps5-dc-chat-only')) return;
           clearTimeout(t);
           t = setTimeout(() => {
             try { window.__ps5SyncDiscordLayout(); } catch {}
-          }, 120);
+          }, 100);
         });
-        obs.observe(document.body, { childList: true, subtree: true });
+        obs.observe(document.documentElement, { childList: true, subtree: true });
         window.__ps5DiscordObs = obs;
       }
       return true;
@@ -951,9 +1061,15 @@ export async function openDiscordChat(target = {}) {
   syncHeader();
   sfx.open();
 
+  const syncLayoutSoon = () => {
+    setTimeout(() => !closed && guest === w && w._ready && injectPs5Skin(w, chatOnly).catch(() => {}), 200);
+    setTimeout(() => !closed && guest === w && w._ready && injectPs5Skin(w, chatOnly).catch(() => {}), 800);
+  };
+
   if (w._ready) {
     injectPs5Skin(w, chatOnly).catch(() => {});
     if (target.channelId) await navigateInPlace(w, target.channelId);
+    syncLayoutSoon();
     readAndPublish(w).catch(() => {});
     if (!target.fullMode) w.focus?.();
   } else {
@@ -961,6 +1077,7 @@ export async function openDiscordChat(target = {}) {
       if (!ok || closed) return;
       await injectPs5Skin(w, chatOnly).catch(() => {});
       if (target.channelId) await navigateInPlace(w, target.channelId);
+      syncLayoutSoon();
       readAndPublish(w).catch(() => {});
       if (!target.fullMode) w.focus?.();
     });
@@ -968,6 +1085,9 @@ export async function openDiscordChat(target = {}) {
 
   snapPoll = setInterval(() => {
     if (closed || guest !== w || !w._ready) return;
+    if (chatOnly) {
+      w.executeJavaScript('try { window.__ps5SyncDiscordLayout?.(); } catch {}').catch(() => {});
+    }
     readAndPublish(w).catch(() => {});
   }, 2500);
 
