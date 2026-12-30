@@ -62,7 +62,7 @@ import {
   setInput,
 } from '../system.js';
 import { party, discordWeb, webSignedIn, webInCall, discordWebCmd, loadDiscord, discordSetup, discordConnect, discordDisconnect, discordForget, statusText } from '../discord.js';
-import { signInDiscordWeb, signOutDiscordWeb, openDiscordChat, refreshDiscordWeb } from '../ui/discordweb.js';
+import { signInDiscordWeb, signOutDiscordWeb, openDiscordChat } from '../ui/discordweb.js';
 import { spotify, loadSpotify, spotifySetup, spotifyConnect, spotifyDisconnect, spotifyForget, spotifyStatusText } from '../spotify.js';
 import { steam, loadFriends, setFriendsKey, forgetFriendsKey } from '../steamfriends.js';
 import { t } from '../i18n.js';
@@ -223,15 +223,6 @@ function discordItems() {
       },
       {
         type: 'action',
-        icon: 'refresh',
-        label: 'Refresh Discord Friends',
-        run: async () => {
-          await refreshDiscordWeb();
-          pushNotification({ template: 'A', title: 'Discord', body: t('Friends list refreshed.'), icon: 'party' });
-        },
-      },
-      {
-        type: 'action',
         icon: 'link',
         label: 'Switch Discord Account',
         run: () => signInDiscordWeb({ fresh: true }),
@@ -252,7 +243,7 @@ function discordItems() {
 
   items.push({
     type: 'note',
-    label: 'Sign in directly with the Discord QR code or password — no Client ID or Developer Portal needed. Friends, text chats and voice calls appear in Social › Discord, and Discord automatically suspends when idle to save RAM.',
+    label: 'Sign in directly with the Discord QR code or password — no Client ID or Developer Portal needed. Access it anytime via Social › Discord › Open Discord. Calls stay active during games and Discord suspends when idle to save RAM.',
   });
 
   const showAdv = discordAdvancedOpen || rpcConfigured;

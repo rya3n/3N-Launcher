@@ -3380,11 +3380,6 @@ html.font-sst .pom-profile .pom-item {
   height: min(76rem, calc(100vh - 14rem));
 }
 
-.dcw-frame.dcw-chat-only {
-  width: min(88rem, calc(100vw - 24rem));
-  height: min(84rem, calc(100vh - 14rem));
-}
-
 .dcw-head {
   position: relative;
   display: flex;

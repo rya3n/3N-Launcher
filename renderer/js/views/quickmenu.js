@@ -2310,11 +2310,11 @@ export class QuickMenu {
       };
     }
     if (!st || st.status === 'setup') {
-      if (webSignedIn()) {
+      if (webSignedIn() || state.settings.discordWebConnected) {
         return {
           title: 'Party',
           rows: [
-            { icon: 'discord', label: 'Open Discord Friends', sub: 'Pick a friend to chat or start a voice call', chevron: true, run: () => this.switchTab('discord') },
+            { icon: 'discord', label: 'Open Discord', sub: 'Messages and voice calls', chevron: true, run: () => this.openDiscordFriend({ fullMode: true }) },
             { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup },
           ],
         };
@@ -2415,9 +2415,9 @@ export class QuickMenu {
 
   discordWebSig() {
     const w = discordWeb.state;
-    if (!w) return 'none';
+    if (!w) return `none|${state.settings.discordWebConnected ? 1 : 0}`;
     const c = w.call ? `${w.call.active}|${w.call.title}|${w.call.muted}|${w.call.deafened}` : '0';
-    return `${w.signedIn}|${w.loading}|${this.dcFilter || ''}|${c}|${(w.friends || []).map((f) => `${f.channelId}:${f.status}:${f.unread ? 1 : 0}`).join(',')}`;
+    return `${w.signedIn}|${state.settings.discordWebConnected ? 1 : 0}|${w.user?.name || ''}|${c}`;
   }
 
   refreshDiscordTab() {
@@ -2449,25 +2449,14 @@ export class QuickMenu {
     openDiscordChat(friend);
   }
 
-  async searchDiscordFriends() {
-    const v = await textDialog({ title: 'Search Friends', value: this.dcFilter || '', placeholder: 'Name' });
-    if (v === null) return;
-    this.dcFilter = v.trim();
-    if (this.panelIs('party')) this.rebuildPanel();
-  }
-
   /**
-   * The Discord tab, as on the PS5: Friends/DMs list (1-click embedded Discord Web)
-   * with direct chat + voice calls; keeps legacy desktop RPC voice view when connected.
+   * The Discord tab: single clean "Abrir Discord" option (1-click embedded Discord Web);
+   * keeps legacy desktop RPC voice view when explicitly connected.
    */
   discordPanel() {
     const st = party.state;
     const w = discordWeb.state;
     const sig = this.discordWebSig();
-    const openSetup = () => {
-      this.close();
-      this.router.open('settings', { category: 'users', section: 'Discord' });
-    };
 
     // Legacy desktop RPC view when user explicitly connected Developer Portal RPC and not using Discord Web.
     if (st && st.status === 'ready' && !webSignedIn()) {
@@ -2518,98 +2507,20 @@ export class QuickMenu {
     }
 
     // Embedded 1-click Discord Web (not signed in yet)
-    if (!webSignedIn()) {
-      if (state.settings.discordWebConnected) {
-        return {
-          title: 'Discord',
-          sig,
-          dcSig: sig,
-          onOpen: () => discordWebCmd('refresh'),
-          rows: [
-            { icon: 'discord', label: 'Loading Discord…', sub: 'Restoring your session in the background' },
-            { icon: 'link', label: 'Sign In to Discord', sub: 'Scan QR code or use password', chevron: true, run: () => this.startDiscordLogin() },
-            { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup },
-          ],
-        };
-      }
+    if (!webSignedIn() && !state.settings.discordWebConnected) {
       return {
         title: 'Discord',
         sig,
         dcSig: sig,
         rows: [
-          { icon: 'discord', label: 'Connect Discord', sub: 'Sign in with QR code or password to chat and call friends', chevron: true, run: () => this.startDiscordLogin() },
-          { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup },
+          { icon: 'discord', label: 'Connect Discord', sub: 'Sign in with QR code or password for chat and voice calls', chevron: true, run: () => this.startDiscordLogin() },
         ],
       };
     }
 
-    // Embedded 1-click Discord Web (signed in: PS5 Game Base Friends / DMs!)
+    // Embedded 1-click Discord Web (signed in: single clean "Abrir Discord" option)
     const user = w && w.user;
     const call = w && w.call && w.call.active ? w.call : null;
-    const q = (this.dcFilter || '').toLowerCase();
-    const all = (w && w.friends) || [];
-    const filtered = all.filter((f) => !q || (f.name || '').toLowerCase().includes(q));
-    const online = filtered.filter((f) => f.status && f.status !== 'offline');
-    const offline = filtered.filter((f) => !f.status || f.status === 'offline');
-    const mapFriend = (f) => ({
-      type: 'friend',
-      friend: () => ({
-        id: f.id || f.channelId,
-        name: f.name,
-        avatar: f.avatar || null,
-        state: f.status || 'offline',
-        game: null,
-        status: f.unread ? t('New message') : f.activity || t(f.status === 'online' ? 'Online' : f.status === 'idle' ? 'Idle' : f.status === 'dnd' ? 'Do Not Disturb' : 'Offline'),
-      }),
-      run: () => this.openDiscordFriend({ channelId: f.channelId, name: f.name, avatar: f.avatar || '', status: f.status || 'offline' }),
-    });
-
-    const rows = [];
-    if (call) {
-      rows.push({
-        icon: 'phoneCall',
-        label: call.title || 'Discord',
-        sub: call.deafened ? 'In voice call · Deafened' : call.muted ? 'In voice call · Muted' : 'In voice call · Select to open chat',
-        chevron: true,
-        run: () => this.openDiscordFriend({ channelId: call.channelId || '', name: call.title || 'Discord', fullMode: !call.channelId }),
-      });
-    }
-    rows.push({
-      type: 'buttons',
-      search: true,
-      cls: 'gb-search-row',
-      buttons: () => [
-        { label: this.dcFilter ? t('“{q}”', { q: this.dcFilter }) : 'Search Friends', run: () => this.searchDiscordFriends() },
-        { icon: 'refresh', label: 'Refresh', run: () => discordWebCmd('refresh') },
-      ],
-    });
-    if (!all.length) {
-      rows.push({
-        icon: 'chat',
-        label: 'Open Discord',
-        sub: 'Recent conversations will appear here automatically',
-        chevron: true,
-        run: () => this.openDiscordFriend({ fullMode: true }),
-      });
-    } else {
-      if (online.length) {
-        rows.push({ type: 'section', label: t('Online: {n}', { n: online.length }) });
-        rows.push(...online.map(mapFriend));
-      }
-      if (offline.length) {
-        rows.push({ type: 'section', label: t('Direct Messages: {n}', { n: offline.length }) });
-        rows.push(...offline.map(mapFriend));
-      }
-      if (!online.length && !offline.length) {
-        rows.push({ icon: 'search', label: 'No matching friends', disabled: true });
-      }
-    }
-    rows.push(
-      { type: 'section', label: 'Discord' },
-      { icon: 'discord', label: 'Open Full Discord', sub: 'Servers, channels and settings', chevron: true, run: () => this.openDiscordFriend({ fullMode: true }) },
-      { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup }
-    );
-
     const headUser = user
       ? `<span class="dc-user"><span>${escapeHtml(user.name)}</span><span class="dc-me">${user.avatar ? `<img src="${escapeHtml(user.avatar)}" alt="">` : avatarFor(user)}</span></span>`
       : '';
@@ -2620,9 +2531,18 @@ export class QuickMenu {
       dcSig: sig,
       onOpen: () => {
         if (this.panel) this.panel.dcSig = sig;
-        discordWebCmd('refresh');
       },
-      rows,
+      rows: [
+        {
+          icon: 'discord',
+          label: 'Open Discord',
+          sub: call
+            ? (call.deafened ? 'In voice call · Deafened' : call.muted ? 'In voice call · Muted' : 'In voice call · Select to open')
+            : 'Messages and voice calls',
+          chevron: true,
+          run: () => this.openDiscordFriend({ fullMode: true }),
+        },
+      ],
     };
   }
 
