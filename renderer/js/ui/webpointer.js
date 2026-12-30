@@ -150,7 +150,7 @@ export class WebPointer {
     sfx.select();
     await sleep(200);
     if (this.dead) return;
-    if (!(await this.typeIfField())) this.release();
+    if (!(await this.typeIfField(p))) this.release();
   }
 
   /** The launcher takes the focus back from the page (the controller and keys are its own). */
@@ -160,9 +160,15 @@ export class WebPointer {
   }
 
   /** The page's focused element, if it takes text: open the keyboard for it (true if it did). */
-  async typeIfField() {
+  async typeIfField(clickAt = null) {
     const web = this.getWeb();
     if (!web || this.typing) return false;
+    let zoom = 1;
+    try {
+      zoom = web.getZoomFactor() || 1;
+    } catch {}
+    const hitX = clickAt ? clickAt.x / zoom : null;
+    const hitY = clickAt ? clickAt.y / zoom : null;
     let field = null;
     try {
       field = await web.executeJavaScript(`(() => {
@@ -172,8 +178,15 @@ export class WebPointer {
         const text = el.isContentEditable || el.tagName === 'TEXTAREA' ||
           (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image', 'range', 'color', 'hidden'].includes(type));
         if (!text || el.disabled || el.readOnly) return null;
-        window.__ps5Field = el;
         const r = el.getBoundingClientRect();
+        const hx = ${JSON.stringify(hitX)};
+        const hy = ${JSON.stringify(hitY)};
+        if (typeof hx === 'number' && typeof hy === 'number') {
+          const hit = (rect, pad = 12) => rect && rect.width > 0 && rect.height > 0 && hx >= rect.left - pad && hx <= rect.right + pad && hy >= rect.top - pad && hy <= rect.bottom + pad;
+          const labelHit = el.labels && Array.from(el.labels).some((lb) => hit(lb.getBoundingClientRect(), 4));
+          if (!hit(r, 12) && !labelHit) return null;
+        }
+        window.__ps5Field = el;
         const label = (el.getAttribute('aria-label') || el.placeholder || (el.labels && el.labels[0] && el.labels[0].textContent) || '').trim();
         const rawValue = el.isContentEditable ? (el.textContent || '').replace(/[\\u200B-\\u200D\\uFEFF]/g, '') : (el.value || '');
         const sendOnDone = !!(el.isContentEditable && el.getAttribute('role') === 'textbox');
@@ -182,10 +195,6 @@ export class WebPointer {
     } catch {}
     if (!field || this.dead) return false;
     // Where the field is on screen, for the keyboard to go next to it.
-    let zoom = 1;
-    try {
-      zoom = web.getZoomFactor() || 1;
-    } catch {}
     const wr = web.getBoundingClientRect();
     const [fx, fy, fw, fh] = field.rect;
     const left = wr.left + fx * zoom;
