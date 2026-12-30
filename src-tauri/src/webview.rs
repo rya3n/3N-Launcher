@@ -62,6 +62,10 @@ fn kind_of(partition: &str) -> Option<Kind> {
             hosts: Regex::new(r"(?i)^(?:[a-z0-9-]+\.)*(?:microsoftonline\.com|microsoftonline-p\.com|live\.com|microsoft\.com|msauth\.net|msftauth\.net|xbox\.com|passport\.net|outlook\.com|github\.com|portal\.azure\.com)$").unwrap(),
         }),
         "persist:discord" => Some(Kind { start: Regex::new(r"(?i)^https://discord\.com/developers/").unwrap(), hosts: Regex::new(r"(?i)^(?:www\.)?discord\.com$").unwrap() }),
+        "persist:discord-web" => Some(Kind {
+            start: Regex::new(r"(?i)^https://(?:ptb\.|canary\.)?discord\.com/(?:app|login|channels(?:/.*)?)$").unwrap(),
+            hosts: Regex::new(r"(?i)^(?:(?:www|ptb|canary|cdn|media|images-ext-\d+)\.)?discord(?:app)?\.com$|^discord\.gg$|^(?:[a-z0-9-]+\.)*(?:hcaptcha\.com|cloudflare\.com|challenges\.cloudflare\.com|google\.com|gstatic\.com)$").unwrap(),
+        }),
         // General PS5-style built-in browser for web settings/auth links (HTTPS + loopback OAuth callback).
         "persist:browser" => Some(Kind {
             start: Regex::new(r"(?i)^(?:https://|http://127\.0\.0\.1(?::\d+)?(?:/|$))").unwrap(),
@@ -72,7 +76,7 @@ fn kind_of(partition: &str) -> Option<Kind> {
 }
 
 fn can_clear_cookies(partition: &str) -> bool {
-    matches!(partition, "persist:steam" | "persist:epic" | "persist:xbox")
+    matches!(partition, "persist:steam" | "persist:epic" | "persist:xbox" | "persist:discord-web")
 }
 
 fn allowed(hosts: &Regex, url: &str) -> bool {
@@ -253,6 +257,7 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
     let visible = a["visible"] != false;
     let profile = partition.trim_start_matches("persist:").to_string();
     let browser_guest = partition == "persist:browser";
+    let discord_web = partition == "persist:discord-web";
     let clear_cookies = a["clearCookies"] == true && can_clear_cookies(&partition);
     on_ui(app, move || unsafe {
         let env = env.get();
@@ -301,7 +306,7 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
                 let _ = controller.Close();
                 return Ok(());
             }
-            setup_guest(id, &controller, &core, hosts.clone(), &ua, &src, tv, browser_guest, clear_cookies, extension.as_deref());
+            setup_guest(id, &controller, &core, hosts.clone(), &ua, &src, tv, browser_guest, discord_web, visible, clear_cookies, extension.as_deref());
             let pending = with_guest(id, |g| {
                 g.controller = Some(controller.clone());
                 g.core = Some(core.clone());
@@ -354,7 +359,7 @@ impl<T> SendBox<T> {
     }
 }
 
-unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICoreWebView2, hosts: Regex, ua: &str, src: &str, tv: bool, allow_clipboard: bool, clear_cookies: bool, extension: Option<&std::path::Path>) {
+unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICoreWebView2, hosts: Regex, ua: &str, src: &str, tv: bool, allow_clipboard: bool, discord_web: bool, visible: bool, clear_cookies: bool, extension: Option<&std::path::Path>) {
     let mut token = 0i64;
     if let Ok(settings) = core.Settings() {
         let _ = settings.SetAreDevToolsEnabled(cfg!(debug_assertions));
@@ -421,7 +426,12 @@ unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICor
             if let Some(args) = args {
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
                 let _ = args.PermissionKind(&mut kind);
-                let state = if allow_clipboard && kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ {
+                let state = if discord_web
+                    && (kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                        || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ)
+                {
+                    COREWEBVIEW2_PERMISSION_STATE_ALLOW
+                } else if allow_clipboard && kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ {
                     COREWEBVIEW2_PERMISSION_STATE_ALLOW
                 } else {
                     COREWEBVIEW2_PERMISSION_STATE_DENY
@@ -495,7 +505,7 @@ unsafe fn setup_guest(id: u32, controller: &ICoreWebView2Controller, core: &ICor
     // the WebAuth switch). DevTools' virtual authenticators take those requests
     // in its place, and with none added they fail quietly.
     cdp(core, "WebAuthn.enable", r#"{"enableUI":false}"#, |_| {});
-    let _ = controller.SetIsVisible(true);
+    let _ = controller.SetIsVisible(visible);
     if tv {
         if let Some(path) = extension {
             let install = || -> windows::core::Result<()> {
@@ -932,5 +942,22 @@ mod tests {
         assert!(kind_of("persist:tv-").is_none());
         assert!(kind_of("persist:tv-../evil").is_none());
         assert!(kind_of("persist:tv-a_b").is_none());
+    }
+
+    #[test]
+    fn discord_web_partition_allows_app_and_clear_cookies() {
+        let kind = kind_of("persist:discord-web").expect("persist:discord-web kind");
+        assert!(kind.start.is_match("https://discord.com/app"));
+        assert!(kind.start.is_match("https://discord.com/login"));
+        assert!(kind.start.is_match("https://discord.com/channels/@me"));
+        assert!(kind.start.is_match("https://discord.com/channels/@me/123456789012345678"));
+        assert!(allowed(&kind.hosts, "https://discord.com/channels/@me"));
+        assert!(allowed(&kind.hosts, "https://cdn.discordapp.com/avatars/1/abc.png"));
+        assert!(allowed(&kind.hosts, "https://hcaptcha.com/challenge"));
+        assert!(!allowed(&kind.hosts, "http://discord.com/app"));
+        assert!(!allowed(&kind.hosts, "javascript:alert(1)"));
+        assert!(!allowed(&kind.hosts, "https://evil.example/"));
+        assert!(can_clear_cookies("persist:discord-web"));
+        assert!(!can_clear_cookies("persist:discord"));
     }
 }

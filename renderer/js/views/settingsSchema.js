@@ -61,7 +61,8 @@ import {
   inputIcon,
   setInput,
 } from '../system.js';
-import { party, loadDiscord, discordSetup, discordConnect, discordDisconnect, discordForget, statusText } from '../discord.js';
+import { party, discordWeb, webSignedIn, webInCall, discordWebCmd, loadDiscord, discordSetup, discordConnect, discordDisconnect, discordForget, statusText } from '../discord.js';
+import { signInDiscordWeb, signOutDiscordWeb, openDiscordChat, refreshDiscordWeb } from '../ui/discordweb.js';
 import { spotify, loadSpotify, spotifySetup, spotifyConnect, spotifyDisconnect, spotifyForget, spotifyStatusText } from '../spotify.js';
 import { steam, loadFriends, setFriendsKey, forgetFriendsKey } from '../steamfriends.js';
 import { t } from '../i18n.js';
@@ -182,48 +183,126 @@ function deviceMenu(d, anchor) {
   return optionsMenu({ title: d.name, anchor, items });
 }
 
+let discordAdvancedOpen = false;
+
 function discordItems() {
   const st = party.state;
-  const items = [{ type: 'info', label: 'Status', value: statusText(st), valueClass: st && st.status === 'ready' ? 'ok' : '' }];
-  items.push(
-    {
-      type: 'text',
-      label: 'Client ID',
-      placeholder: 'From the Discord Developer Portal',
-      get: () => (party.state && party.state.clientId) || '',
-      set: (v) => discordSetup({ clientId: v }),
-    },
-    {
-      type: 'text',
-      label: 'Client Secret',
-      secret: true,
-      placeholder: 'From the Discord Developer Portal',
-      get: () => (party.state && party.state.configured ? 'saved-secret' : ''),
-      set: (v) => (v ? discordSetup({ secret: v }) : null),
-    }
-  );
-  if (st && st.configured) {
-    if (st.status === 'ready') items.push({ type: 'action', icon: 'close', label: 'Disconnect', run: () => discordDisconnect() });
-    else if (st.status === 'connecting' || st.status === 'authorizing') items.push({ type: 'action', icon: 'party', label: 'Connecting…', disabled: true });
-    else items.push({ type: 'action', icon: 'link', label: st.authorized ? 'Reconnect to Discord' : 'Connect to Discord', run: () => discordConnect() });
-  }
-  items.push({ type: 'action', icon: 'external', label: 'Open Discord Developer Portal', run: () => openBrowser('https://discord.com/developers/applications', { title: 'Discord Developer Portal' }) });
-  if (st && st.configured) {
+  const wst = discordWeb.state;
+  const signed = webSignedIn();
+  const rpcReady = !!(st && st.status === 'ready');
+  const rpcConfigured = !!(st && st.configured);
+  const statusVal = signed
+    ? wst.user && wst.user.name
+      ? t('Connected as {name}', { name: wst.user.name })
+      : t('Connected')
+    : rpcReady
+      ? statusText(st)
+      : state.settings.discordWebConnected
+        ? t('Signed in (starting…)')
+        : t('Not connected');
+
+  const items = [
+    { type: 'info', label: 'Status', value: statusVal, valueClass: signed || rpcReady ? 'ok' : '' },
+  ];
+
+  if (!signed) {
     items.push({
       type: 'action',
-      icon: 'trash',
-      label: 'Remove Discord Setup',
-      danger: true,
-      run: async () => {
-        if (await confirmDialog({ title: 'Remove the Discord setup?', message: 'The Client ID, secret and sign-in are deleted from this PC.', confirmLabel: 'Remove', danger: true })) await discordForget();
-      },
+      icon: 'discord',
+      label: 'Sign In to Discord',
+      value: 'QR code / Password',
+      run: () => signInDiscordWeb(),
     });
+  } else {
+    items.push(
+      {
+        type: 'action',
+        icon: 'chat',
+        label: 'Open Discord',
+        run: () => openDiscordChat({ fullMode: true }),
+      },
+      {
+        type: 'action',
+        icon: 'refresh',
+        label: 'Refresh Discord Friends',
+        run: async () => {
+          await refreshDiscordWeb();
+          pushNotification({ template: 'A', title: 'Discord', body: t('Friends list refreshed.'), icon: 'party' });
+        },
+      },
+      {
+        type: 'action',
+        icon: 'link',
+        label: 'Switch Discord Account',
+        run: () => signInDiscordWeb({ fresh: true }),
+      },
+      {
+        type: 'action',
+        icon: 'trash',
+        label: 'Sign Out of Discord',
+        danger: true,
+        run: async () => {
+          if (await confirmDialog({ title: 'Sign out of Discord?', message: 'Your Discord Web session will be disconnected from the launcher.', confirmLabel: 'Sign Out', danger: true })) {
+            await signOutDiscordWeb();
+          }
+        },
+      }
+    );
   }
+
   items.push({
     type: 'note',
-    label:
-      'One-time setup: in the Discord Developer Portal create a New Application (any name). Under OAuth2, copy the Client ID and reset/copy the Client Secret, and add the redirect http://localhost. Enter both here and choose Connect — Discord asks you to authorize the launcher. Only you can use this application, which is what lets it control your voice.',
+    label: 'Sign in directly with the Discord QR code or password — no Client ID or Developer Portal needed. Friends, text chats and voice calls appear in Social › Discord, and Discord automatically suspends when idle to save RAM.',
   });
+
+  const showAdv = discordAdvancedOpen || rpcConfigured;
+  items.push({
+    type: 'action',
+    icon: 'settings',
+    label: showAdv ? 'Hide Advanced (Desktop RPC)' : 'Advanced (Desktop RPC)',
+    run: () => {
+      discordAdvancedOpen = !showAdv;
+      emit('discord');
+    },
+  });
+
+  if (showAdv) {
+    items.push(
+      { type: 'header', label: 'Discord Desktop RPC' },
+      {
+        type: 'text',
+        label: 'Client ID',
+        placeholder: 'From the Discord Developer Portal',
+        get: () => (party.state && party.state.clientId) || '',
+        set: (v) => discordSetup({ clientId: v }),
+      },
+      {
+        type: 'text',
+        label: 'Client Secret',
+        secret: true,
+        placeholder: 'From the Discord Developer Portal',
+        get: () => (party.state && party.state.configured ? 'saved-secret' : ''),
+        set: (v) => (v ? discordSetup({ secret: v }) : null),
+      }
+    );
+    if (st && st.configured) {
+      if (st.status === 'ready') items.push({ type: 'action', icon: 'close', label: 'Disconnect', run: () => discordDisconnect() });
+      else if (st.status === 'connecting' || st.status === 'authorizing') items.push({ type: 'action', icon: 'party', label: 'Connecting…', disabled: true });
+      else items.push({ type: 'action', icon: 'link', label: st.authorized ? 'Reconnect to Discord' : 'Connect to Discord', run: () => discordConnect() });
+    }
+    items.push({ type: 'action', icon: 'external', label: 'Open Discord Developer Portal', run: () => openBrowser('https://discord.com/developers/applications', { title: 'Discord Developer Portal' }) });
+    if (st && st.configured) {
+      items.push({
+        type: 'action',
+        icon: 'trash',
+        label: 'Remove Discord Setup',
+        danger: true,
+        run: async () => {
+          if (await confirmDialog({ title: 'Remove the Discord setup?', message: 'The Client ID, secret and sign-in are deleted from this PC.', confirmLabel: 'Remove', danger: true })) await discordForget();
+        },
+      });
+    }
+  }
   return items;
 }
 

@@ -181,6 +181,7 @@ async fn ipc(app: tauri::AppHandle, webview: tauri::Webview, channel: String, ar
                 | "steam:webLogin"
                 | "steam:webLogout"
                 | "steam:syncAvatar"
+                | "discord:webPublish"
         );
     if main_only && (from != "main" || !webview.url().is_ok_and(|url| stay_in_app(&url))) {
         return Err("Only available from launcher settings.".into());

@@ -7,6 +7,7 @@ import { api, emit, pushNotification } from './state.js';
 import { t } from './i18n.js';
 
 export const party = { state: null };
+export const discordWeb = { state: null };
 
 function clean(err) {
   return String((err && err.message) || err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
@@ -21,6 +22,11 @@ api.on('discord:state', (s) => {
   }
 });
 
+api.on('discord:webState', (s) => {
+  discordWeb.state = s || null;
+  emit('discord');
+});
+
 // A new Discord message (DM or mention): a notification with the sender's picture.
 api.on('discord:message', (n) => {
   if (!n) return;
@@ -33,13 +39,26 @@ export function conversations() {
 }
 
 export async function loadDiscord() {
-  try {
-    party.state = await api.discordState();
-  } catch {
-    party.state = null;
-  }
+  const [rpcRes, webRes] = await Promise.allSettled([
+    api.discordState(),
+    api.discordWebState ? api.discordWebState() : Promise.resolve(null),
+  ]);
+  party.state = rpcRes.status === 'fulfilled' ? rpcRes.value : null;
+  discordWeb.state = webRes.status === 'fulfilled' ? webRes.value : null;
   emit('discord');
   return party.state;
+}
+
+export function webSignedIn() {
+  return !!(discordWeb.state && discordWeb.state.signedIn);
+}
+
+export function webInCall() {
+  return !!(discordWeb.state && discordWeb.state.call && discordWeb.state.call.active);
+}
+
+export function discordWebCmd(action, extra = {}) {
+  return api.discordWebAction ? api.discordWebAction({ action, ...extra }).catch(() => {}) : Promise.resolve();
 }
 
 export async function discordSetup(data) {
@@ -128,7 +147,7 @@ export function statusText(st) {
 
 export function inCall() {
   const st = party.state;
-  return !!(st && st.status === 'ready' && st.channel);
+  return !!(st && st.status === 'ready' && st.channel) || webInCall();
 }
 
 

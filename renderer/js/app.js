@@ -34,6 +34,7 @@ import { startHitchLog } from './perflog.js';
 import { watchDebug } from './state.js';
 import { probe } from './probe.js';
 import { loadDiscord } from './discord.js';
+import { initDiscordWeb, openDiscordChat, signInDiscordWeb } from './ui/discordweb.js';
 import { loadFriends } from './steamfriends.js';
 import { initDualsense } from './dualsense.js';
 import { setLanguage, t, language } from './i18n.js';
@@ -370,6 +371,7 @@ async function main() {
     sessionStorage.removeItem('reopen');
   } catch {}
   loadDiscord();
+  initDiscordWeb();
   loadFriends();
   applySettings();
   applyWindow();
@@ -516,6 +518,8 @@ async function main() {
     parkYouTube();
     while (topOverlay()) topOverlay().close();
     if (nav.view === 'youtube') openYouTube();
+    else if (nav.view === 'discord-chat') openDiscordChat(nav.params || {});
+    else if (nav.view === 'discord-login') signInDiscordWeb();
     else if (nav.view === 'home') router.home({ focusGame: gameId, ...nav.params });
     else if (nav.view === 'search') {
       router.home();

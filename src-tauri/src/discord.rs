@@ -21,7 +21,7 @@ use std::{
     collections::HashMap,
     path::PathBuf,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         LazyLock, Mutex,
     },
     time::Duration,
@@ -62,6 +62,8 @@ pub struct Discord {
     nonce: AtomicU64,
     voice_cache: Mutex<Option<(i64, Value)>>,
     dm_save_gen: AtomicU64,
+    web_state: Mutex<Value>,
+    web_in_call_flag: AtomicBool,
 }
 
 struct AuthError {
@@ -111,6 +113,8 @@ impl Discord {
             nonce: AtomicU64::new(0),
             voice_cache: Mutex::new(None),
             dm_save_gen: AtomicU64::new(0),
+            web_state: Mutex::new(default_web_state()),
+            web_in_call_flag: AtomicBool::new(false),
         }
     }
 
@@ -126,6 +130,14 @@ impl Discord {
 
     pub fn public_state(&self) -> Value {
         self.state.lock().unwrap().clone()
+    }
+
+    pub fn web_state(&self) -> Value {
+        self.web_state.lock().unwrap().clone()
+    }
+
+    pub fn web_in_call(&self) -> bool {
+        self.web_in_call_flag.load(Ordering::SeqCst)
     }
 
     fn set(&self, f: impl FnOnce(&mut Map<String, Value>)) {
@@ -1215,12 +1227,205 @@ pub fn start(app: &AppHandle) {
     }
 }
 
+fn default_web_state() -> Value {
+    json!({
+        "signedIn": false,
+        "loading": false,
+        "user": null,
+        "friends": [],
+        "call": null,
+        "error": null,
+    })
+}
+
+fn trim_chars(s: &str, max: usize) -> String {
+    s.trim().chars().take(max).collect()
+}
+
+fn only_digits_id(s: &str) -> bool {
+    (15..=22).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn allowed_discord_avatar(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let Ok(u) = tauri::Url::parse(trimmed) else { return String::new() };
+    if u.scheme() != "https" {
+        return String::new();
+    }
+    match u.host_str() {
+        Some("cdn.discordapp.com" | "media.discordapp.net") => trimmed.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn sanitize_web_state(v: &Value) -> (Value, bool) {
+    let signed_in = v["signedIn"] == true;
+    let loading = v["loading"] == true;
+    let error = v["error"]
+        .as_str()
+        .map(|s| trim_chars(s, 200))
+        .filter(|s| !s.is_empty())
+        .map(Value::String)
+        .unwrap_or(Value::Null);
+
+    let user = v.get("user").and_then(|u| {
+        let name = trim_chars(u["name"].as_str()?, 80);
+        if name.is_empty() {
+            return None;
+        }
+        let avatar = allowed_discord_avatar(u["avatar"].as_str().unwrap_or(""));
+        Some(json!({ "name": name, "avatar": if avatar.is_empty() { Value::Null } else { json!(avatar) } }))
+    }).unwrap_or(Value::Null);
+
+    let mut friends = Vec::new();
+    if let Some(arr) = v["friends"].as_array() {
+        for item in arr.iter().take(80) {
+            let name = trim_chars(item["name"].as_str().unwrap_or(""), 80);
+            if name.is_empty() {
+                continue;
+            }
+            let channel_id = item["channelId"].as_str().unwrap_or("").trim();
+            let raw_id = item["id"].as_str().unwrap_or("").trim();
+            let channel_valid = only_digits_id(channel_id);
+            if !channel_valid && raw_id.is_empty() {
+                continue;
+            }
+            let id = if !raw_id.is_empty() {
+                trim_chars(raw_id, 40)
+            } else {
+                channel_id.to_string()
+            };
+            let avatar = allowed_discord_avatar(item["avatar"].as_str().unwrap_or(""));
+            let status = match item["status"].as_str().unwrap_or("offline") {
+                "online" => "online",
+                "idle" => "idle",
+                "dnd" => "dnd",
+                _ => "offline",
+            };
+            let activity = trim_chars(item["activity"].as_str().unwrap_or(""), 100);
+            let unread = item["unread"] == true;
+            friends.push(json!({
+                "id": id,
+                "channelId": if channel_valid { channel_id } else { "" },
+                "name": name,
+                "avatar": if avatar.is_empty() { Value::Null } else { json!(avatar) },
+                "status": status,
+                "activity": activity,
+                "unread": unread,
+            }));
+        }
+    }
+
+    let (call, in_call) = match v.get("call").filter(|c| c["active"] == true) {
+        Some(c) => {
+            let ch = c["channelId"].as_str().unwrap_or("").trim();
+            let ch = if only_digits_id(ch) { ch } else { "" };
+            let title = trim_chars(c["title"].as_str().unwrap_or(""), 100);
+            (
+                json!({
+                    "active": true,
+                    "title": if title.is_empty() { "Discord".to_string() } else { title },
+                    "muted": c["muted"] == true,
+                    "deafened": c["deafened"] == true,
+                    "channelId": ch,
+                }),
+                true,
+            )
+        }
+        None => (Value::Null, false),
+    };
+
+    (
+        json!({
+            "signedIn": signed_in,
+            "loading": loading,
+            "user": user,
+            "friends": friends,
+            "call": call,
+            "error": error,
+        }),
+        in_call,
+    )
+}
+
+pub fn web_publish(app: &AppHandle, data: &Value) -> Value {
+    let (clean, in_call) = sanitize_web_state(data);
+    let d = discord(app);
+    *d.web_state.lock().unwrap() = clean.clone();
+    let changed = d.web_in_call_flag.swap(in_call, Ordering::SeqCst) != in_call;
+    send(app, "discord:webState", clean.clone());
+    if changed && crate::games::asleep(app) {
+        crate::games::sync_voice_qos(app);
+    }
+    clean
+}
+
+pub fn web_action(app: &AppHandle, data: &Value) -> Result<Value, String> {
+    let action = data["action"].as_str().unwrap_or("").trim();
+    if !matches!(action, "mute" | "deaf" | "leave" | "refresh" | "call") {
+        return Err("Invalid Discord action.".into());
+    }
+    let ch = data["channelId"].as_str().unwrap_or("").trim();
+    let payload = if only_digits_id(ch) {
+        json!({ "action": action, "channelId": ch })
+    } else {
+        json!({ "action": action })
+    };
+    crate::util::send_to(app, "main", "discord:webCmd", payload);
+    Ok(json!(true))
+}
+
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     #[test]
     fn parses_discord_timestamps() {
         assert_eq!(super::parse_time("1970-01-01T00:00:00+00:00"), Some(0));
         assert_eq!(super::parse_time("2026-10-11T21:04:05.123000+00:00"), Some(1_791_752_645_123));
         assert_eq!(super::parse_time("2026-10-11T23:04:05.123+02:00"), Some(1_791_752_645_123));
+    }
+
+    #[test]
+    fn sanitizes_discord_web_state_and_blocks_bad_avatars() {
+        let mut friends = Vec::new();
+        for i in 0..90 {
+            friends.push(json!({
+                "channelId": format!("{:018}", 100000000000000000u64 + i),
+                "name": format!("Friend {i}"),
+                "avatar": match i {
+                    0 => "https://cdn.discordapp.com/avatars/1/a.png",
+                    1 => "javascript:alert(1)",
+                    2 => "https://evil.com/x.png",
+                    _ => "",
+                },
+                "status": if i == 0 { "online" } else if i == 1 { "weird" } else { "dnd" },
+                "activity": "Playing something",
+                "unread": i == 0,
+            }));
+        }
+        let (clean, in_call) = super::sanitize_web_state(&json!({
+            "signedIn": true,
+            "loading": false,
+            "user": { "name": "Ryan", "avatar": "https://cdn.discordapp.com/avatars/9/me.png" },
+            "friends": friends,
+            "call": { "active": true, "title": "Call", "muted": true, "deafened": false, "channelId": "123456789012345678" },
+        }));
+        assert!(in_call);
+        assert_eq!(clean["friends"].as_array().unwrap().len(), 80);
+        assert_eq!(clean["friends"][0]["avatar"], "https://cdn.discordapp.com/avatars/1/a.png");
+        assert!(clean["friends"][1]["avatar"].is_null());
+        assert!(clean["friends"][2]["avatar"].is_null());
+        assert_eq!(clean["friends"][1]["status"], "offline");
+        assert_eq!(clean["friends"][0]["status"], "online");
+        assert_eq!(clean["friends"][2]["status"], "dnd");
+        assert_eq!(clean["call"]["active"], true);
+        assert_eq!(clean["call"]["muted"], true);
+        let (idle, idle_call) = super::sanitize_web_state(&json!({ "signedIn": false }));
+        assert!(!idle_call);
+        assert!(idle["call"].is_null());
     }
 }

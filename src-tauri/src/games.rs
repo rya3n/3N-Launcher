@@ -484,10 +484,13 @@ pub fn set_sleep(app: &AppHandle, on: bool) {
     }
     // WebView2's browser process (it passes our messages to the pages) and
     // this process keep their priority (the PS button); only their memory is trimmed.
+    // While an embedded Discord voice call is active, keep helper QoS normal so
+    // WebRTC audio never stutters.
+    let voice_active = l.discord.web_in_call();
     let (browser, helpers) = winapi::webview_processes(std::process::id());
     let sys = l.system.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = sys.request("procQos", json!({ "pids": helpers, "eco": on, "lower": on, "trim": on && trim }), 8000).await;
+        let _ = sys.request("procQos", json!({ "pids": helpers, "eco": on && !voice_active, "lower": on && !voice_active, "trim": on && trim }), 8000).await;
         if on && trim {
             let mut own = vec![std::process::id()];
             own.extend(browser);
@@ -506,6 +509,19 @@ pub fn set_sleep(app: &AppHandle, on: bool) {
         crate::ds4_battery::wake();
     }
     send(app, "app:sleep", on);
+}
+
+pub fn sync_voice_qos(app: &AppHandle) {
+    if !asleep(app) {
+        return;
+    }
+    let l = launcher(app);
+    let voice_active = l.discord.web_in_call();
+    let (_, helpers) = winapi::webview_processes(std::process::id());
+    let sys = l.system.clone();
+    tauri::async_runtime::spawn(async move {
+        let _ = sys.request("procQos", json!({ "pids": helpers, "eco": !voice_active, "lower": !voice_active, "trim": false }), 8000).await;
+    });
 }
 
 /* ---------------------------------------------------------------- */

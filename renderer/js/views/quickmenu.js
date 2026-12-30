@@ -10,7 +10,7 @@ import { sfx } from '../sound.js';
 import { mouseActive, connectedPads } from '../input.js';
 import { mountOverlay, FocusList, topOverlay } from '../ui/overlay.js';
 import { confirmDialog, optionsMenu, textDialog } from '../ui/dialogs.js';
-import { party, discordCmd, discordConnect, statusText, inCall, conversations, discordGuilds, discordVoiceChannels, discordDirectChats, joinVoice } from '../discord.js';
+import { party, discordWeb, webSignedIn, webInCall, discordWebCmd, discordCmd, discordConnect, statusText, inCall, conversations, discordGuilds, discordVoiceChannels, discordDirectChats, joinVoice } from '../discord.js';
 import { spotify, loadSpotify, loadSpotifyPlaylists, loadSpotifyTracks, spotifyPlay } from '../spotify.js';
 import { steam, loadFriends, openFriend, friendsList, onlineCount, presenceText } from '../steamfriends.js';
 import { openChat } from '../ui/chat.js';
@@ -268,6 +268,7 @@ export class QuickMenu {
       if (!this.ctl) return;
       if (this.baseTab('party')) this.refreshParty();
       else if (this.baseTab('messages')) this.rebuildPanel();
+      else if (this.baseTab('discord')) this.refreshDiscordTab();
       else if (!this.panel && this.cardSignature() !== this.cardSig) this.renderCards(false);
       if (this.panelIs('party')) this.renderRail();
       this.updatePartyIcon();
@@ -613,18 +614,35 @@ export class QuickMenu {
       });
     }
     if (inCall()) {
-      const st = party.state;
-      cards.push({
-        party: true,
-        panel: true,
-        cap: `${t('Party')} · ${t(st.members.length === 1 ? '1 member' : '{n} members', { n: st.members.length })}`,
-        title: st.channel.name,
-        sub: st.channel.guild || (st.channel.dm ? 'Direct call' : ''),
-        run: () => {
-          this.gbTab = 'party';
-          this.openPanelById('party');
-        },
-      });
+      const rpcCall = party.state && party.state.status === 'ready' && party.state.channel;
+      if (rpcCall) {
+        const st = party.state;
+        cards.push({
+          party: true,
+          panel: true,
+          cap: `${t('Party')} · ${t(st.members.length === 1 ? '1 member' : '{n} members', { n: st.members.length })}`,
+          title: st.channel.name,
+          sub: st.channel.guild || (st.channel.dm ? 'Direct call' : ''),
+          run: () => {
+            this.gbTab = 'party';
+            this.openPanelById('party');
+          },
+        });
+      } else if (webInCall()) {
+        const call = discordWeb.state.call;
+        cards.push({
+          party: true,
+          webCall: true,
+          panel: true,
+          cap: `${t('Voice Call')} · Discord`,
+          title: call.title || 'Discord',
+          sub: call.deafened ? 'Deafened' : call.muted ? 'Muted' : 'In voice call',
+          run: () => {
+            this.gbTab = 'party';
+            this.openPanelById('party');
+          },
+        });
+      }
     }
     const last = sortGames(games.filter((g) => lastActive(g) && g !== playing), 'recent')[0];
     if (last) {
@@ -704,17 +722,21 @@ export class QuickMenu {
           h('div', { class: 'qct-body', html: `<div class="qct-top"><span class="qct-icon">${icon('trophy')}</span><span class="qct-pct">${sum.known ? `${sum.percent}%` : '–'}</span><span class="qct-earned">${sum.known ? `${sum.unlocked}/${sum.total}` : `–/${sum.total}`}</span></div><div class="qct-bar"><i style="width:${sum.known ? sum.percent : 0}%"></i></div><div class="tr-tiers qct-tiers">${tiers}</div>` })
         );
       } else if (c.party) {
-        const st = party.state;
-        img = h(
-          'div',
-          { class: 'qc-img qc-party' },
-          h(
+        if (c.webCall) {
+          img = h('div', { class: 'qc-img qc-party' }, h('div', { class: 'dcw-badge', html: icon('discord') }));
+        } else {
+          const st = party.state;
+          img = h(
             'div',
-            { class: 'qcp-avatars' },
-            ...st.members.slice(0, 4).map((m) => h('div', { class: `qcp-av${m.speaking ? ' speaking' : ''}`, html: avatarFor(m) }))
-          ),
-          st.members.length > 4 ? h('div', { class: 'qcp-more', text: `+${st.members.length - 4}` }) : null
-        );
+            { class: 'qc-img qc-party' },
+            h(
+              'div',
+              { class: 'qcp-avatars' },
+              ...st.members.slice(0, 4).map((m) => h('div', { class: `qcp-av${m.speaking ? ' speaking' : ''}`, html: avatarFor(m) }))
+            ),
+            st.members.length > 4 ? h('div', { class: 'qcp-more', text: `+${st.members.length - 4}` }) : null
+          );
+        }
       } else if (c.media) {
         img = h(
           'div',
@@ -985,7 +1007,8 @@ export class QuickMenu {
     const b = this.el && this.el.querySelector('.qm-party');
     if (!b) return;
     const connected = inCall();
-    const muted = !!(party.state?.voice?.mute || party.state?.voice?.deaf);
+    const wCall = webInCall() ? discordWeb.state.call : null;
+    const muted = !!(party.state?.voice?.mute || party.state?.voice?.deaf || wCall?.muted || wCall?.deafened);
     // How many Steam friends are online, next to the icon (as the PS5 shows it).
     const n = onlineCount();
     const el = b.querySelector('.qm-online');
@@ -2112,7 +2135,7 @@ export class QuickMenu {
     p.rail.forEach((el, i) => {
       const id = p.tabs[i].id;
       el.classList.toggle('on', id === tab);
-      el.classList.toggle('dot', id === 'friends' ? onlineCount() > 0 : id === 'party' ? inCall() : id === 'messages' ? conversations().some((c) => c.unread) : false);
+      el.classList.toggle('dot', id === 'friends' ? onlineCount() > 0 : id === 'party' ? inCall() : id === 'messages' ? conversations().some((c) => c.unread) : id === 'discord' ? webInCall() || !!(discordWeb.state?.friends || []).some((f) => f.unread) : false);
     });
   }
 
@@ -2239,21 +2262,67 @@ export class QuickMenu {
 
   partySig() {
     const st = party.state;
-    if (!st) return 'none';
-    return `${st.status}|${st.configured}|${st.authorized}|${st.channel ? st.channel.id : ''}|${st.members.map((m) => m.id).join(',')}`;
+    const wc = discordWeb.state?.call;
+    const wPart = wc ? `w:${wc.active}|${wc.muted}|${wc.deafened}|${wc.title}` : 'w:0';
+    if (!st) return `none|${wPart}`;
+    return `${st.status}|${st.configured}|${st.authorized}|${st.channel ? st.channel.id : ''}|${st.members.map((m) => m.id).join(',')}|${wPart}`;
   }
 
   partyPanel() {
     const st = party.state;
+    const wCall = webInCall() ? discordWeb.state.call : null;
+    const rpcReady = !!(st && st.status === 'ready');
     const openSetup = () => {
       this.close();
       this.router.open('settings', { category: 'users', section: 'Discord' });
     };
+    if (wCall && !(rpcReady && st.channel)) {
+      const sub = wCall.deafened ? t('Deafened') : wCall.muted ? t('Muted') : t('Discord voice call');
+      return {
+        title: wCall.title || 'Discord',
+        subtitle: sub,
+        headClass: 'gb-call-head',
+        headHtml: `<span class="gb-live-dot" aria-hidden="true"></span><span class="gb-call-title">${escapeHtml(wCall.title || 'Discord')}</span><em>${escapeHtml(sub)}</em>`,
+        rows: [
+          {
+            icon: 'chat',
+            label: 'Open Discord Chat',
+            sub: 'Messages and call controls',
+            chevron: true,
+            run: () => this.openDiscordFriend({ channelId: wCall.channelId || '', name: wCall.title || 'Discord', fullMode: !wCall.channelId }),
+          },
+          {
+            type: 'buttons',
+            labels: true,
+            buttons: () => {
+              const c = discordWeb.state?.call || wCall;
+              return [
+                { icon: c.muted ? 'micOff' : 'mic', label: c.muted ? 'Unmute' : 'Mute', on: !!c.muted, run: () => discordWebCmd('mute') },
+                { icon: c.deafened ? 'headphonesOff' : 'headphones', label: c.deafened ? 'Undeafen' : 'Deafen', on: !!c.deafened, run: () => discordWebCmd('deaf') },
+                { icon: 'phoneOff', label: 'Leave', danger: true, run: () => discordWebCmd('leave') },
+              ];
+            },
+          },
+        ],
+        onOpen: () => {
+          if (this.panel) this.panel.partySig = this.partySig();
+        },
+      };
+    }
     if (!st || st.status === 'setup') {
+      if (webSignedIn()) {
+        return {
+          title: 'Party',
+          rows: [
+            { icon: 'discord', label: 'Open Discord Friends', sub: 'Pick a friend to chat or start a voice call', chevron: true, run: () => this.switchTab('discord') },
+            { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup },
+          ],
+        };
+      }
       return {
         title: 'Party',
         rows: [
-          { icon: 'party', label: 'Connect Discord', sub: 'Mute, deafen and leave calls from here', chevron: true, run: openSetup },
+          { icon: 'discord', label: 'Connect Discord', sub: 'Sign in with QR code or password for chat and voice calls', chevron: true, run: () => this.startDiscordLogin() },
         ],
       };
     }
@@ -2344,57 +2413,216 @@ export class QuickMenu {
     return def.rows;
   }
 
+  discordWebSig() {
+    const w = discordWeb.state;
+    if (!w) return 'none';
+    const c = w.call ? `${w.call.active}|${w.call.title}|${w.call.muted}|${w.call.deafened}` : '0';
+    return `${w.signedIn}|${w.loading}|${this.dcFilter || ''}|${c}|${(w.friends || []).map((f) => `${f.channelId}:${f.status}:${f.unread ? 1 : 0}`).join(',')}`;
+  }
+
+  refreshDiscordTab() {
+    if (!this.panel) return;
+    const sig = this.discordWebSig();
+    if (sig !== this.panel.dcSig) {
+      this.panel.dcSig = sig;
+      this.rebuildPanel();
+    }
+  }
+
+  async startDiscordLogin() {
+    this.close();
+    if (this.overlay) {
+      this.router.open('discord-login');
+      return;
+    }
+    const { signInDiscordWeb } = await import('../ui/discordweb.js');
+    signInDiscordWeb();
+  }
+
+  async openDiscordFriend(friend = {}) {
+    this.close();
+    if (this.overlay) {
+      this.router.open('discord-chat', friend);
+      return;
+    }
+    const { openDiscordChat } = await import('../ui/discordweb.js');
+    openDiscordChat(friend);
+  }
+
+  async searchDiscordFriends() {
+    const v = await textDialog({ title: 'Search Friends', value: this.dcFilter || '', placeholder: 'Name' });
+    if (v === null) return;
+    this.dcFilter = v.trim();
+    if (this.panelIs('party')) this.rebuildPanel();
+  }
+
   /**
-   * The Discord tab, as on the PS5: Direct Voice Chats, then the servers with
-   * who is in voice on each; a server opens its voice channels, a channel (or
-   * direct chat) joins its call. Back goes up again.
+   * The Discord tab, as on the PS5: Friends/DMs list (1-click embedded Discord Web)
+   * with direct chat + voice calls; keeps legacy desktop RPC voice view when connected.
    */
   discordPanel() {
     const st = party.state;
-    if (!st || st.status !== 'ready') return { title: 'Discord', rows: this.discordSetupRows() };
-    const user = st.user;
-    const view = this.dcView || null;
-    const here = (id) => () => !!(party.state && party.state.channel && party.state.channel.id === id);
-    const failed = (list) => !list && this.dcError;
-    const retry = () => ({ icon: 'refresh', label: 'Couldn’t load from Discord', sub: this.dcError, run: () => this.loadDiscordView(true) });
-    if (view) {
-      const list = view.type === 'direct' ? this.dcDirect : (this.dcChannels || {})[view.id];
-      const loading = !list;
-      if (failed(list)) return { title: view.name, rows: [retry()] };
+    const w = discordWeb.state;
+    const sig = this.discordWebSig();
+    const openSetup = () => {
+      this.close();
+      this.router.open('settings', { category: 'users', section: 'Discord' });
+    };
+
+    // Legacy desktop RPC view when user explicitly connected Developer Portal RPC and not using Discord Web.
+    if (st && st.status === 'ready' && !webSignedIn()) {
+      const user = st.user;
+      const view = this.dcView || null;
+      const here = (id) => () => !!(party.state && party.state.channel && party.state.channel.id === id);
+      const failed = (list) => !list && this.dcError;
+      const retry = () => ({ icon: 'refresh', label: 'Couldn’t load from Discord', sub: this.dcError, run: () => this.loadDiscordView(true) });
+      if (view) {
+        const list = view.type === 'direct' ? this.dcDirect : (this.dcChannels || {})[view.id];
+        const loading = !list;
+        if (failed(list)) return { title: view.name, rows: [retry()] };
+        return {
+          title: view.name,
+          subtitle: view.type === 'direct' ? '' : 'Voice channels',
+          onOpen: () => this.loadDiscordView(),
+          empty: view.type === 'direct' ? 'Direct chats show up here once you’ve had a message or a call in them.' : 'This server has no voice channels.',
+          rows: loading
+            ? [{ icon: 'refresh', label: 'Loading…', disabled: true }]
+            : list.map((c) => ({
+                type: 'dc',
+                lead: view.type === 'direct' ? 'server' : 'voice',
+                item: () => ((view.type === 'direct' ? this.dcDirect : (this.dcChannels || {})[view.id]) || []).find((x) => x.id === c.id) || c,
+                current: here(c.id),
+                run: () => this.joinVoiceChat(c, view.type === 'direct'),
+              })),
+        };
+      }
+      const guilds = this.dcGuilds;
       return {
-        title: view.name,
-        subtitle: view.type === 'direct' ? '' : 'Voice channels',
+        headClass: 'dc-head',
+        headHtml: `<span class="dc-badge">${icon('discord')}</span><span>Discord</span>${user ? `<span class="dc-user"><span>${escapeHtml(user.name)}</span><span class="dc-me">${avatarFor(user)}</span></span>` : ''}`,
         onOpen: () => this.loadDiscordView(),
-        empty: view.type === 'direct' ? 'Direct chats show up here once you’ve had a message or a call in them.' : 'This server has no voice channels.',
-        rows: loading
-          ? [{ icon: 'refresh', label: 'Loading…', disabled: true }]
-          : list.map((c) => ({
-              type: 'dc',
-              lead: view.type === 'direct' ? 'server' : 'voice',
-              item: () => ((view.type === 'direct' ? this.dcDirect : (this.dcChannels || {})[view.id]) || []).find((x) => x.id === c.id) || c,
-              current: here(c.id),
-              run: () => this.joinVoiceChat(c, view.type === 'direct'),
-            })),
+        rows: [
+          { type: 'dc', lead: 'phone', item: () => ({ name: 'Direct Voice Chats' }), run: () => this.openDcView({ type: 'direct', name: 'Direct Voice Chats' }) },
+          ...(guilds
+            ? guilds.map((g) => ({
+                type: 'dc',
+                lead: 'server',
+                item: () => (this.dcGuilds || []).find((x) => x.id === g.id) || g,
+                run: () => this.openDcView({ type: 'guild', id: g.id, name: g.name }),
+              }))
+            : failed(guilds)
+              ? [retry()]
+              : [{ icon: 'refresh', label: 'Loading your servers…', disabled: true }]),
+        ],
       };
     }
-    const guilds = this.dcGuilds;
+
+    // Embedded 1-click Discord Web (not signed in yet)
+    if (!webSignedIn()) {
+      if (state.settings.discordWebConnected) {
+        return {
+          title: 'Discord',
+          sig,
+          dcSig: sig,
+          onOpen: () => discordWebCmd('refresh'),
+          rows: [
+            { icon: 'discord', label: 'Loading Discord…', sub: 'Restoring your session in the background' },
+            { icon: 'link', label: 'Sign In to Discord', sub: 'Scan QR code or use password', chevron: true, run: () => this.startDiscordLogin() },
+            { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup },
+          ],
+        };
+      }
+      return {
+        title: 'Discord',
+        sig,
+        dcSig: sig,
+        rows: [
+          { icon: 'discord', label: 'Connect Discord', sub: 'Sign in with QR code or password to chat and call friends', chevron: true, run: () => this.startDiscordLogin() },
+          { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup },
+        ],
+      };
+    }
+
+    // Embedded 1-click Discord Web (signed in: PS5 Game Base Friends / DMs!)
+    const user = w && w.user;
+    const call = w && w.call && w.call.active ? w.call : null;
+    const q = (this.dcFilter || '').toLowerCase();
+    const all = (w && w.friends) || [];
+    const filtered = all.filter((f) => !q || (f.name || '').toLowerCase().includes(q));
+    const online = filtered.filter((f) => f.status && f.status !== 'offline');
+    const offline = filtered.filter((f) => !f.status || f.status === 'offline');
+    const mapFriend = (f) => ({
+      type: 'friend',
+      friend: () => ({
+        id: f.id || f.channelId,
+        name: f.name,
+        avatar: f.avatar || null,
+        state: f.status || 'offline',
+        game: null,
+        status: f.unread ? t('New message') : f.activity || t(f.status === 'online' ? 'Online' : f.status === 'idle' ? 'Idle' : f.status === 'dnd' ? 'Do Not Disturb' : 'Offline'),
+      }),
+      run: () => this.openDiscordFriend({ channelId: f.channelId, name: f.name, avatar: f.avatar || '', status: f.status || 'offline' }),
+    });
+
+    const rows = [];
+    if (call) {
+      rows.push({
+        icon: 'phoneCall',
+        label: call.title || 'Discord',
+        sub: call.deafened ? 'In voice call · Deafened' : call.muted ? 'In voice call · Muted' : 'In voice call · Select to open chat',
+        chevron: true,
+        run: () => this.openDiscordFriend({ channelId: call.channelId || '', name: call.title || 'Discord', fullMode: !call.channelId }),
+      });
+    }
+    rows.push({
+      type: 'buttons',
+      search: true,
+      cls: 'gb-search-row',
+      buttons: () => [
+        { label: this.dcFilter ? t('“{q}”', { q: this.dcFilter }) : 'Search Friends', run: () => this.searchDiscordFriends() },
+        { icon: 'refresh', label: 'Refresh', run: () => discordWebCmd('refresh') },
+      ],
+    });
+    if (!all.length) {
+      rows.push({
+        icon: 'chat',
+        label: 'Open Discord',
+        sub: 'Recent conversations will appear here automatically',
+        chevron: true,
+        run: () => this.openDiscordFriend({ fullMode: true }),
+      });
+    } else {
+      if (online.length) {
+        rows.push({ type: 'section', label: t('Online: {n}', { n: online.length }) });
+        rows.push(...online.map(mapFriend));
+      }
+      if (offline.length) {
+        rows.push({ type: 'section', label: t('Direct Messages: {n}', { n: offline.length }) });
+        rows.push(...offline.map(mapFriend));
+      }
+      if (!online.length && !offline.length) {
+        rows.push({ icon: 'search', label: 'No matching friends', disabled: true });
+      }
+    }
+    rows.push(
+      { type: 'section', label: 'Discord' },
+      { icon: 'discord', label: 'Open Full Discord', sub: 'Servers, channels and settings', chevron: true, run: () => this.openDiscordFriend({ fullMode: true }) },
+      { icon: 'settings', label: 'Discord Settings', chevron: true, run: openSetup }
+    );
+
+    const headUser = user
+      ? `<span class="dc-user"><span>${escapeHtml(user.name)}</span><span class="dc-me">${user.avatar ? `<img src="${escapeHtml(user.avatar)}" alt="">` : avatarFor(user)}</span></span>`
+      : '';
     return {
       headClass: 'dc-head',
-      headHtml: `<span class="dc-badge">${icon('discord')}</span><span>Discord</span>${user ? `<span class="dc-user"><span>${escapeHtml(user.name)}</span><span class="dc-me">${avatarFor(user)}</span></span>` : ''}`,
-      onOpen: () => this.loadDiscordView(),
-      rows: [
-        { type: 'dc', lead: 'phone', item: () => ({ name: 'Direct Voice Chats' }), run: () => this.openDcView({ type: 'direct', name: 'Direct Voice Chats' }) },
-        ...(guilds
-          ? guilds.map((g) => ({
-              type: 'dc',
-              lead: 'server',
-              item: () => (this.dcGuilds || []).find((x) => x.id === g.id) || g,
-              run: () => this.openDcView({ type: 'guild', id: g.id, name: g.name }),
-            }))
-          : failed(guilds)
-            ? [retry()]
-            : [{ icon: 'refresh', label: 'Loading your servers…', disabled: true }]),
-      ],
+      headHtml: `<span class="dc-badge">${icon('discord')}</span><span>Discord</span>${headUser}`,
+      sig,
+      dcSig: sig,
+      onOpen: () => {
+        if (this.panel) this.panel.dcSig = sig;
+        discordWebCmd('refresh');
+      },
+      rows,
     };
   }
 
