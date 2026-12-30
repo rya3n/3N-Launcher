@@ -71,6 +71,10 @@ fn kind_of(partition: &str) -> Option<Kind> {
     }
 }
 
+fn can_clear_cookies(partition: &str) -> bool {
+    matches!(partition, "persist:steam" | "persist:epic" | "persist:xbox")
+}
+
 fn allowed(hosts: &Regex, url: &str) -> bool {
     tauri::Url::parse(url).is_ok_and(|u| {
         let host = u.host_str().unwrap_or("");
@@ -249,8 +253,7 @@ pub async fn create(app: &AppHandle, a: Value) -> Result<Value, String> {
     let visible = a["visible"] != false;
     let profile = partition.trim_start_matches("persist:").to_string();
     let browser_guest = partition == "persist:browser";
-    let clear_cookies = a["clearCookies"] == true
-        && matches!(partition.as_str(), "persist:steam" | "persist:epic" | "persist:xbox");
+    let clear_cookies = a["clearCookies"] == true && can_clear_cookies(&partition);
     on_ui(app, move || unsafe {
         let env = env.get();
         let parent = parent.get();
@@ -897,6 +900,26 @@ mod tests {
         assert!(!allowed(&kind.hosts, "https://../"));
         assert!(!kind.start.is_match("http://example.com/"));
         assert!(!kind.start.is_match("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn steam_partition_restricts_start_hosts_and_clear_cookies() {
+        let kind = kind_of("persist:steam").expect("persist:steam kind");
+        assert!(kind.start.is_match("https://steamcommunity.com/login/home/?goto=my/profile"));
+        assert!(allowed(&kind.hosts, "https://steamcommunity.com/profiles/76561198000000001"));
+        assert!(allowed(&kind.hosts, "https://login.steampowered.com/jwt/finalizelogin"));
+        assert!(allowed(&kind.hosts, "https://avatars.fastly.steamstatic.com/abc_full.jpg"));
+        assert!(!allowed(&kind.hosts, "http://steamcommunity.com/profiles/76561198000000001"));
+        assert!(!allowed(&kind.hosts, "https://evil.example/"));
+        assert!(!allowed(&kind.hosts, "javascript:alert(1)"));
+
+        assert!(can_clear_cookies("persist:steam"));
+        assert!(can_clear_cookies("persist:epic"));
+        assert!(can_clear_cookies("persist:xbox"));
+        assert!(!can_clear_cookies("persist:browser"));
+        assert!(!can_clear_cookies("persist:tv-p1"));
+        assert!(!can_clear_cookies("persist:discord"));
+        assert!(!can_clear_cookies("persist:sgdb"));
     }
 
     #[test]

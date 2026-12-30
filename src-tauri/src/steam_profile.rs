@@ -23,6 +23,7 @@ const ALLOWED_AVATAR_HOSTS: &[&str] = &[
     "avatars.steamstatic.com",
     "avatars.fastly.steamstatic.com",
     "avatars.akamai.steamstatic.com",
+    "avatars.cloudflare.steamstatic.com",
     "cdn.akamai.steamstatic.com",
     "shared.fastly.steamstatic.com",
     "steamcdn-a.akamaihd.net",
@@ -258,7 +259,10 @@ async fn download_avatar_if_allowed(url: &str) -> Option<Vec<u8>> {
         .send()
         .await
         .ok()?;
-    if !resp.status().is_success() {
+    if !resp.status().is_success() || !is_allowed_steam_avatar_url(resp.url().as_str()) {
+        return None;
+    }
+    if resp.content_length().is_some_and(|n| n > MAX_AVATAR_BYTES as u64) {
         return None;
     }
     let bytes = resp.bytes().await.ok()?;
@@ -271,17 +275,22 @@ async fn download_avatar_if_allowed(url: &str) -> Option<Vec<u8>> {
 async fn fetch_steam_avatar_bytes(
     steam_id64: &str,
     avatar_url: Option<&str>,
+    need_persona: bool,
 ) -> (Option<Vec<u8>>, Option<String>) {
-    if let Some(url) = avatar_url {
-        if let Some(bytes) = download_avatar_if_allowed(url).await {
-            return (Some(bytes), None);
+    let mut bytes = match avatar_url {
+        Some(url) => download_avatar_if_allowed(url).await,
+        None => None,
+    };
+    if bytes.is_none() {
+        let id_owned = steam_id64.to_string();
+        if let Ok(Some(local)) =
+            tauri::async_runtime::spawn_blocking(move || local_steam_avatar_bytes(&id_owned)).await
+        {
+            bytes = Some(local);
         }
     }
-    let id_owned = steam_id64.to_string();
-    if let Ok(Some(bytes)) =
-        tauri::async_runtime::spawn_blocking(move || local_steam_avatar_bytes(&id_owned)).await
-    {
-        return (Some(bytes), None);
+    if bytes.is_some() && !need_persona {
+        return (bytes, None);
     }
     let xml_url = format!("https://steamcommunity.com/profiles/{steam_id64}/?xml=1");
     let xml = crate::metadata::client()
@@ -293,16 +302,17 @@ async fn fetch_steam_avatar_bytes(
         .filter(|r| r.status().is_success())
         .map(|r| r.text());
     let Some(xml_fut) = xml else {
-        return (None, None);
+        return (bytes, None);
     };
     let Ok(xml_text) = xml_fut.await else {
-        return (None, None);
+        return (bytes, None);
     };
     let (persona, xml_avatar) = parse_steam_xml_profile(&xml_text);
-    let bytes = match xml_avatar.as_deref() {
-        Some(url) => download_avatar_if_allowed(url).await,
-        None => None,
-    };
+    if bytes.is_none() {
+        if let Some(url) = xml_avatar.as_deref() {
+            bytes = download_avatar_if_allowed(url).await;
+        }
+    }
     (bytes, persona)
 }
 
@@ -345,7 +355,7 @@ fn cleanup_replaced_steam_avatar(avatars_dir: &Path, old_url: &str, new_url: &st
         return;
     }
     if let Some(name) = old_url.strip_prefix(AVATAR_PREFIX) {
-        if !name.contains(['/', '\\']) {
+        if !name.contains(['/', '\\']) && !name.contains("..") {
             let _ = fs::remove_file(avatars_dir.join(name));
         }
     }
@@ -374,7 +384,7 @@ pub async fn web_login(app: &tauri::AppHandle, payload: &Value) -> Result<Value,
         .map(str::to_string);
 
     let (avatar_bytes, xml_persona) =
-        fetch_steam_avatar_bytes(&steam_id64, avatar_url.as_deref()).await;
+        fetch_steam_avatar_bytes(&steam_id64, avatar_url.as_deref(), persona_in.is_none()).await;
     let final_persona = persona_in
         .or(xml_persona)
         .unwrap_or_else(|| "Steam".to_string());
@@ -457,6 +467,9 @@ pub async fn sync_avatar_now(app: &tauri::AppHandle) -> Result<Value, String> {
     let l = crate::launcher(app);
     let target_id = {
         let s = l.settings.lock().unwrap();
+        if s.data["steamSignedOut"] == true {
+            return Err("Sign in to Steam first.".into());
+        }
         s.data["steamWebAccount"]["steamId64"]
             .as_str()
             .filter(|id| is_valid_steam_id64(id))
@@ -480,7 +493,7 @@ pub async fn sync_avatar_now(app: &tauri::AppHandle) -> Result<Value, String> {
         .ok_or_else(|| "Sign in to Steam first.".to_string())?,
     };
 
-    let (avatar_bytes, _) = fetch_steam_avatar_bytes(&steam_id64, None).await;
+    let (avatar_bytes, _) = fetch_steam_avatar_bytes(&steam_id64, None, false).await;
     let bytes = avatar_bytes.ok_or_else(|| "Couldn't download your Steam profile picture.".to_string())?;
     let avatars_dir = l.dirs.avatars.clone();
     let installed_avatar = install_steam_avatar_bytes(&avatars_dir, &steam_id64, &bytes)
@@ -817,7 +830,9 @@ mod tests {
 
         assert!(is_allowed_steam_avatar_url("https://avatars.steamstatic.com/abc_full.jpg"));
         assert!(is_allowed_steam_avatar_url("https://avatars.fastly.steamstatic.com/abc_full.jpg"));
+        assert!(is_allowed_steam_avatar_url("https://avatars.cloudflare.steamstatic.com/abc_full.jpg"));
         assert!(!is_allowed_steam_avatar_url("http://avatars.steamstatic.com/abc_full.jpg"));
+        assert!(!is_allowed_steam_avatar_url("https://cdn.evil.com/avatars.steamstatic.com/a.png"));
         assert!(!is_allowed_steam_avatar_url("https://evil.example/avatar.png"));
 
         assert_eq!(detect_image_ext(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]), Some("png"));

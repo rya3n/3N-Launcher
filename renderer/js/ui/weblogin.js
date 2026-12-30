@@ -154,13 +154,14 @@ export async function steamLoginPage({ fresh = true } = {}) {
       if (!/^https:\/\/steamcommunity\.com\//i.test(url)) return null;
       const raw = await web.executeJavaScript(`(() => {
         try {
+          if (document.readyState === 'loading') return null;
           const idFromGlobal = typeof g_steamID === 'string' && /^\\d{17}$/.test(g_steamID) ? g_steamID : '';
           const m = location.pathname.match(/\\/profiles\\/(\\d{17})/);
           const steamId64 = idFromGlobal || (m ? m[1] : '');
           if (!steamId64) return null;
-          const pEl = document.querySelector('.actual_persona_name, #account_pulldown');
+          const pEl = document.querySelector('.actual_persona_name');
           const persona = pEl ? pEl.textContent.trim() : '';
-          const img = document.querySelector('.playerAvatarAutoSizeInner img[src*="steamstatic"], .user_avatar img[src*="steamstatic"], .profile_header img[src*="steamstatic"]');
+          const img = document.querySelector('.playerAvatarAutoSizeInner > img[src*="steamstatic"], .playerAvatarAutoSizeInner img[src*="avatars."], .user_avatar img[src*="steamstatic"], .profile_header img[src*="avatars."]');
           let avatarUrl = img ? (img.currentSrc || img.src || '') : '';
           if (avatarUrl) {
             avatarUrl = avatarUrl.replace(/_(medium|icon)\\.(jpg|jpeg|png|webp)(\\?.*)?$/i, '_full.$2');
