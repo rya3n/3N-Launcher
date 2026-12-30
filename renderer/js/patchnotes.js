@@ -7,6 +7,28 @@
 // The text is English, translated like the rest of the interface (t()).
 
 export const NOTES = {
+  '2.4.0': {
+    from: '2.3.0',
+    summary: [
+      ['On-Demand Steam & Epic Games', 'Zero background store RAM at rest: Steam and Epic open silently only for games or downloads, wait for Cloud Sync, and close automatically.'],
+      ['1-Click Account Sign-In & Steam Avatar Sync', 'Dedicated Steam, Epic Games, and Xbox sign-in sections in Users and Accounts, embedded Steam login with Steam Guard QR, and automatic Steam profile picture.'],
+      ['Faster Epic Games Downloads', 'Parallel Epic CDN latency benchmark, high-speed HTTP chunk downloads with automatic HTTPS fallback, 24 workers, and instant EcoQoS lift during downloads.'],
+      ['Zero-Quality-Loss Optimizations & Focused 3N Store', 'Suspended parked YouTube TV WebView2, adaptive DualShock 4 polling, pooled HTTP clients, sleep cache trim, and 3N Store focused on native PC recompilations.'],
+    ],
+    sections: [
+      {
+        id: 'highlights',
+        icon: 'sparkle',
+        title: 'Highlights',
+        items: [
+          ['On-Demand Steam & Epic Games', 'Steam and Epic Games now stay closed at launcher startup (0 MB idle RAM) and launch silently only when starting a game or download. After closing a game, the launcher waits safely for Steam/Epic Cloud Sync and refreshes achievements/playtime before shutting down launcher-owned sessions, without ever closing a client you opened manually.'],
+          ['1-Click Account Sign-In & Steam Avatar Sync', 'Reorganized Settings › Users and Accounts with dedicated Steam, Epic Games, and Xbox sections. Sign in to Steam directly inside the launcher (password or Steam Guard QR) with automatic Steam profile picture sync for your active 3N Launcher profile, plus streamlined 1-click Legendary sign-in for Epic Games.'],
+          ['Faster Epic Games Downloads', 'Accelerated Legendary downloads by benchmarking Fastly, Akamai, and Cloudflare Epic CDNs in parallel (30-minute cache), enabling SHA-1-verified HTTP bulk chunks with automatic HTTPS fallback, scaling to 24 workers and 2 GiB shared memory, and restoring full CPU priority whenever Steam or Epic downloads start.'],
+          ['Zero-Quality-Loss Optimizations & Focused 3N Store', 'Added native WebView2 suspension and low memory targets for parked YouTube TV, adaptive DualShock 4 battery polling, shared reqwest HTTP pools, sleep-mode cache trimming, and refocused 3N Store exclusively on native PC recompilations.'],
+        ],
+      },
+    ],
+  },
   '2.3.0': {
     from: '2.2.0',
     summary: [
