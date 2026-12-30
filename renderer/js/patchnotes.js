@@ -7,6 +7,28 @@
 // The text is English, translated like the rest of the interface (t()).
 
 export const NOTES = {
+  '2.5.0': {
+    from: '2.4.0',
+    summary: [
+      ['Discord Console App (Full-Screen, 0 MB Idle RAM)', '1-click QR/password login, native Discord tile on the Games carousel with custom studio backdrop, background voice calls, and 100% WebView2 destruction outside calls.'],
+      ['Controller Virtual Keyboard Fixes', 'Fixed controller freeze in Discord chat, direct Send (R2) message sending, reliable Circle/B cancel, and hit-rect detection so switching chats never opens the keyboard unexpectedly.'],
+      ['System Requirements on Owned Games', 'On-demand cached System Requirements (Minimum & Recommended) card directly on owned Steam, Epic Games, and 3N Store game hubs with localized PT-BR support.'],
+      ['Epic Games Achievements Fix', 'Migrated Epic achievements to Epic’s GraphQL API with automatic Legendary auth refresh, PT-BR/en-US fallback, and overlay CSP icon support.'],
+    ],
+    sections: [
+      {
+        id: 'highlights',
+        icon: 'sparkle',
+        title: 'Highlights',
+        items: [
+          ['Discord Console App (Full-Screen, 0 MB Idle RAM)', 'Added 1-click embedded Discord Web (persist:discord-web) with QR code or password sign-in, no Client ID or Developer Portal needed. Discord sits directly on the Games carousel with a custom 1080p studio backdrop, runs truly full-screen with no top bar, keeps voice calls alive during games with Control Center mute/deafen/leave controls, and destroys its WebView2 completely (0 MB RAM) when closed outside a call.'],
+          ['Controller Virtual Keyboard Fixes', 'Fixed Win32 focus handoff between WebView2 guests and launcher overlays so the on-screen keyboard never freezes on controller. Added direct Send (R2) message sending, clean Circle/B cancellation, SlateJS zero-width stripping, and click hit-rect checks so switching servers, channels, or friends never triggers the keyboard automatically.'],
+          ['System Requirements on Owned Games', 'Added an on-demand cached System Requirements card (Minimum & Recommended) right on owned Steam, Epic Games, and 3N Store game hubs, with Epic-to-Steam fallback and localized PT-BR formatting.'],
+          ['Epic Games Achievements Fix', 'Replaced the retired Epic REST endpoint (HTTP 404) with Epic’s GraphQL API (productAchievementsRecordBySandbox & playerAchievementGameRecordsBySandbox), added serialized Legendary auth refresh (5-min cooldown), PT-BR/en-US fallback, and Epic icon CSP allowance in the in-game overlay.'],
+        ],
+      },
+    ],
+  },
   '2.4.0': {
     from: '2.3.0',
     summary: [
