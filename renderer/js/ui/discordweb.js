@@ -23,7 +23,6 @@ import { t } from '../i18n.js';
 const PARTITION = 'persist:discord-web';
 const DISCORD_LOGIN = 'https://discord.com/login';
 const DISCORD_ME = 'https://discord.com/channels/@me';
-const IDLE_PARK_MS = 12000;
 
 const PS5_SKIN_CSS = `
 /* 3N Launcher subtle Discord polish */
@@ -45,9 +44,9 @@ let initialized = false;
 let bgHost = null;
 let guest = null; // <webview> element kept alive in #dcw-bg-host or active overlay
 let activeOverlay = null; // { ctl, root, body, web, head, pointer, syncHeader, close }
-let parkTimer = 0;
 let callPollTimer = 0;
 let refreshInFlight = false;
+let settlingClose = false;
 let lastSnap = { signedIn: false, loading: false, user: null, friends: [], call: null, error: null };
 let bgCallNotified = false;
 let pendingClearCookies = false;
@@ -106,14 +105,18 @@ function ensureGuest({ startUrl = DISCORD_ME, clearCookies = false } = {}) {
   return w;
 }
 
-function clearParkTimer() {
-  clearTimeout(parkTimer);
-  parkTimer = 0;
-}
-
 function stopCallPoll() {
   clearInterval(callPollTimer);
   callPollTimer = 0;
+}
+
+function destroyGuest(target = guest) {
+  stopCallPoll();
+  if (!target || target !== guest) return;
+  try { target.remove(); } catch {}
+  try { target.disposeGuest?.(); } catch {}
+  guest = null;
+  bgCallNotified = false;
 }
 
 function startCallPoll() {
@@ -124,26 +127,44 @@ function startCallPoll() {
       return;
     }
     if (!lastSnap.call?.active && !activeOverlay) {
-      stopCallPoll();
-      schedulePark();
+      destroyGuest(guest);
       return;
     }
     readAndPublish(guest).catch(() => {});
   }, 3000);
 }
 
-function schedulePark(ms = IDLE_PARK_MS) {
-  clearParkTimer();
-  if (!guest || !guest.isConnected || activeOverlay || lastSnap.call?.active) return;
-  parkTimer = setTimeout(() => {
-    parkTimer = 0;
-    if (!guest || !guest.isConnected || activeOverlay || lastSnap.call?.active) return;
-    guest.setParked?.(true).catch(() => {});
-  }, ms);
+async function settleAfterClose(w) {
+  if (!w || guest !== w || activeOverlay || settlingClose) return;
+  settlingClose = true;
+  try {
+    if (w._ready) {
+      await Promise.race([
+        readAndPublish(w).catch(() => {}),
+        new Promise((r) => setTimeout(r, 450)),
+      ]);
+    }
+    if (guest !== w || activeOverlay) return;
+    if (lastSnap.call?.active) {
+      startCallPoll();
+      if (!bgCallNotified) {
+        bgCallNotified = true;
+        pushNotification({
+          template: 'A',
+          title: 'Discord voice call active',
+          body: 'Use the Control Center to mute, deafen or leave while playing.',
+          icon: 'party',
+        });
+      }
+    } else {
+      destroyGuest(w);
+    }
+  } finally {
+    settlingClose = false;
+  }
 }
 
 async function ensureUnparked(web) {
-  clearParkTimer();
   if (!web) return;
   if (web._parked) {
     await web.setParked?.(false).catch(() => {});
@@ -279,11 +300,9 @@ async function readAndPublish(web) {
   } catch {}
   if (activeOverlay && activeOverlay.syncHeader) activeOverlay.syncHeader();
   if (lastSnap.call?.active) {
-    clearParkTimer();
     if (!activeOverlay) startCallPoll();
-  } else if (!activeOverlay) {
-    bgCallNotified = false;
-    stopCallPoll();
+  } else if (!activeOverlay && !refreshInFlight && !settlingClose) {
+    destroyGuest(web);
   }
   return lastSnap;
 }
@@ -329,7 +348,12 @@ async function runWebAction(cmd) {
   }
   await ensureUnparked(guest);
   await clickControl(guest, cmd.action);
-  if (!activeOverlay && !lastSnap.call?.active) schedulePark();
+  if (cmd.action === 'leave' && !activeOverlay) {
+    // Allow clickControl's delayed readAndPublish to confirm call ended, then destroy if so.
+    setTimeout(() => guest && !activeOverlay && !lastSnap.call?.active && destroyGuest(guest), 1200);
+  } else if (!activeOverlay && !lastSnap.call?.active) {
+    destroyGuest(guest);
+  }
 }
 
 export async function refreshDiscordWeb() {
@@ -349,7 +373,7 @@ export async function refreshDiscordWeb() {
     return await readAndPublish(w);
   } finally {
     refreshInFlight = false;
-    if (!activeOverlay && !lastSnap.call?.active) schedulePark();
+    if (!activeOverlay && !lastSnap.call?.active) destroyGuest(guest);
   }
 }
 
@@ -366,8 +390,7 @@ export function initDiscordWeb() {
       startCallPoll();
       return;
     }
-    clearParkTimer();
-    guest.setParked?.(true).catch(() => {});
+    destroyGuest(guest);
   });
 }
 
@@ -376,7 +399,6 @@ export function signInDiscordWeb({ fresh = false } = {}) {
   const wipe = fresh || pendingClearCookies || !state.settings.discordWebConnected;
   pendingClearCookies = false;
   return new Promise((resolve) => {
-    clearParkTimer();
     const w = ensureGuest({ startUrl: DISCORD_LOGIN, clearCookies: wipe });
     if (!wipe) ensureUnparked(w).catch(() => {});
 
@@ -454,12 +476,9 @@ export function signInDiscordWeb({ fresh = false } = {}) {
           finished = true;
           clearInterval(timer);
           pointer.destroy();
-          if (guest === w) {
-            ensureBgHost().prepend(w);
-            w.blur();
-          }
           if (activeOverlay && activeOverlay.ctl === ctl) activeOverlay = null;
-          schedulePark();
+          if (!lastSnap.call?.active) destroyGuest(w);
+          else if (guest === w) { ensureBgHost().prepend(w); w.blur(); startCallPoll(); }
           resolve(false);
         },
       }
@@ -479,14 +498,10 @@ export function signInDiscordWeb({ fresh = false } = {}) {
       clearInterval(timer);
       if (ok) sfx.select();
       pointer.destroy();
-      if (guest === w) {
-        ensureBgHost().prepend(w);
-        w.blur();
-      }
       if (activeOverlay && activeOverlay.ctl === ctl) activeOverlay = null;
       ctl.close();
-      if (!ok && !lastSnap.signedIn && !lastSnap.call?.active) schedulePark(4000);
-      else schedulePark();
+      if (!lastSnap.call?.active) destroyGuest(w);
+      else if (guest === w) { ensureBgHost().prepend(w); w.blur(); startCallPoll(); }
       resolve(ok);
     }
   });
@@ -494,7 +509,6 @@ export function signInDiscordWeb({ fresh = false } = {}) {
 
 export async function openDiscordChat() {
   if (activeOverlay) activeOverlay.close();
-  clearParkTimer();
   const w = ensureGuest({ startUrl: DISCORD_ME });
   await ensureUnparked(w);
 
@@ -636,24 +650,11 @@ export async function openDiscordChat() {
     closed = true;
     clearInterval(snapPoll);
     pointer.destroy();
+    if (activeOverlay && activeOverlay.ctl === ctl) activeOverlay = null;
     if (guest === w) {
       ensureBgHost().prepend(w);
       w.blur();
-    }
-    if (activeOverlay && activeOverlay.ctl === ctl) activeOverlay = null;
-    if (lastSnap.call?.active) {
-      startCallPoll();
-      if (!bgCallNotified) {
-        bgCallNotified = true;
-        pushNotification({
-          template: 'A',
-          title: 'Discord voice call active',
-          body: 'Use the Control Center to mute, deafen or leave while playing.',
-          icon: 'party',
-        });
-      }
-    } else {
-      schedulePark();
+      settleAfterClose(w);
     }
   }
 
@@ -668,14 +669,7 @@ export async function openDiscordChat() {
 
 export async function signOutDiscordWeb() {
   if (activeOverlay) activeOverlay.close();
-  clearParkTimer();
-  stopCallPoll();
-  bgCallNotified = false;
-  if (guest) {
-    try { guest.remove(); } catch {}
-    try { guest.disposeGuest?.(); } catch {}
-    guest = null;
-  }
+  destroyGuest(guest);
   lastSnap = { signedIn: false, loading: false, user: null, friends: [], call: null, error: null };
   await setSetting('discordWebConnected', false).catch(() => {});
   await api.discordWebPublish(lastSnap).catch(() => {});

@@ -2157,7 +2157,7 @@ export default {
   "Messages and voice calls": "Mensagens e chamadas de voz",
   "In voice call · Select to open": "Em chamada · Selecionar para abrir",
   "Open Discord anytime from Social › Discord.": "Abra o Discord quando quiser em Social › Discord.",
-  "Sign in directly with the Discord QR code or password — no Client ID or Developer Portal needed. Access it anytime via Social › Discord › Open Discord. Calls stay active during games and Discord suspends when idle to save RAM.": "Entre direto com o QR code ou senha do Discord — sem Client ID ou Developer Portal. Acesse quando quiser em Social › Discord › Abrir Discord. As chamadas seguem ativas nos jogos e o Discord é suspenso quando ocioso para economizar RAM.",
+  "Sign in directly with the Discord QR code or password — no Client ID or Developer Portal needed. Select Discord in Social to open it. Calls stay active during games; exiting outside a call closes Discord completely (0 MB RAM).": "Entre direto com o QR code ou senha do Discord — sem Client ID ou Developer Portal. Selecione o Discord em Social para abrir. As chamadas seguem ativas nos jogos; sair fora de chamada fecha o Discord 100% (0 MB de RAM).",
   "Direct Message": "Mensagem direta",
   "Direct Messages: {n}": "Conversas diretas: {n}",
   "No matching friends": "Nenhum amigo encontrado",
